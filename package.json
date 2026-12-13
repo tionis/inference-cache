@@ -1,14 +1,14 @@
 {
   "name": "inference-cache",
-  "module": "index.ts",
+  "module": "src/index.ts",
   "type": "module",
   "private": true,
   "packageManager": "bun@1.3.13",
   "scripts": {
-    "start": "bun run index.ts",
+    "start": "bun run src/index.ts",
     "test": "DB_PATH=:memory: ADMIN_KEY=test-admin-key OPENROUTER_API_KEY=test-key bun test",
     "typecheck": "tsc --noEmit",
-    "convert-vectors": "bun run convert-vectors.ts"
+    "convert-vectors": "bun run src/convert-vectors.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { handleEmbeddings } from "../embeddings";
-import { cacheKey, putCached, renderEmbedding, parseEncodingFormat } from "../cache";
-import { handleCacheLookup } from "../cache-api";
-import { db } from "../db";
-import { generateKey, hashKey } from "../auth";
+import { handleEmbeddings } from "../src/kinds/embeddings";
+import { cacheKey, putCached, renderEmbedding, parseEncodingFormat } from "../src/cache";
+import { handleCacheLookup } from "../src/cache-api";
+import { db } from "../src/db";
+import { generateKey, hashKey } from "../src/auth";
 import { resetDb } from "./setup";
 
 const MODEL = "openai/text-embedding-3-small";

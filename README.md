@@ -24,7 +24,7 @@ export ADMIN_KEY="your-secret-admin-key"
 export OPENROUTER_API_KEY="sk-or-..."
 
 # Run the server
-bun run index.ts
+bun run src/index.ts
 ```
 
 Server starts on port `8080` by default. Open `http://localhost:8080/` for the admin dashboard.
@@ -290,7 +290,7 @@ Versions before float32 storage kept vectors as JSON text, about five times the 
 DB_PATH=./data.db bun run convert-vectors
 
 # With the container (stop the service first; same volume, same image)
-podman run --rm -v /srv/embeddings:/data:Z ghcr.io/tionis/inference-cache:latest bun run /app/convert-vectors.ts
+podman run --rm -v /srv/embeddings:/data:Z ghcr.io/tionis/inference-cache:latest bun run /app/src/convert-vectors.ts
 ```
 
 It converts every vector (entries whose text isn't a valid vector are dropped), then compacts the file. It refuses to run while anything else has the database open, and an interrupted run continues where it stopped. On a 5.5 GB database with 150,000 vectors it took 48 s to convert and 30 s to compact, ending at 1.3 GB; compacting needs free disk space about the database's size. A database without cached vectors needs no conversion.

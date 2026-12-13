@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { guard, withCors, preflight } from "../http";
+import { guard, withCors, preflight } from "../src/http";
 
 const req = () => new Request("http://localhost/v1/embeddings", { method: "POST" });
 
@@ -56,7 +56,7 @@ describe("CORS helpers", () => {
 
 describe("API reference", () => {
   test("/docs.md is built from the README and covers the current API", async () => {
-    const { handleDocs } = await import("../docs");
+    const { handleDocs } = await import("../src/docs");
     const text = await handleDocs().text();
     for (const s of ["/v1/embeddings", "/v1/cache/check", "/v1/cache/lookup", "/ml/predict", "upstream_rate_limited", "dimensions", "MANAGED_KEYS_FILE"]) {
       expect(text).toContain(s);
@@ -64,7 +64,7 @@ describe("API reference", () => {
   });
 
   test("/openapi.json lists every route", async () => {
-    const { handleOpenApi } = await import("../docs");
+    const { handleOpenApi } = await import("../src/docs");
     const spec = await handleOpenApi(new Request("http://x/openapi.json")).json() as { paths: Record<string, unknown> };
     for (const p of ["/v1/embeddings", "/v1/cache/lookup", "/v1/cache/check", "/ml/predict", "/admin/cache/delete", "/health"]) {
       expect(Object.keys(spec.paths)).toContain(p);
@@ -74,15 +74,15 @@ describe("API reference", () => {
 
 describe("/health", () => {
   test("answers ok while the database is reachable", async () => {
-    const { handleHealth } = await import("../health");
+    const { handleHealth } = await import("../src/health");
     const res = handleHealth();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "ok" });
   });
 
   test("answers 503 when the database fails", async () => {
-    const { handleHealth } = await import("../health");
-    const { db } = await import("../db");
+    const { handleHealth } = await import("../src/health");
+    const { db } = await import("../src/db");
     const original = db.query;
     db.query = (() => { throw new Error("disk I/O error"); }) as typeof db.query;
     try {

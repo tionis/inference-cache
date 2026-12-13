@@ -83,8 +83,8 @@ function requireFloat32Vectors(target: Database) {
   if (target.query("SELECT 1 FROM embeddings_cache LIMIT 1").get()) {
     console.error(
       "FATAL: the cache still holds vectors in the old JSON text format. Stop the server and run " +
-      "`bun run convert-vectors.ts` with the same DB_PATH (in the container: " +
-      "`bun run /app/convert-vectors.ts`), then start it again. See README, \"Converting the vector cache\"."
+      "`bun run src/convert-vectors.ts` with the same DB_PATH (in the container: " +
+      "`bun run /app/src/convert-vectors.ts`), then start it again. See README, \"Converting the vector cache\"."
     );
     process.exit(1);
   }

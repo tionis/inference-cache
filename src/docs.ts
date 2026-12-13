@@ -1,7 +1,7 @@
 // Serves GET /docs.md  — LLM/human-readable markdown API reference
 // Serves GET /openapi.json — OpenAPI 3.1 spec for tooling integration
 
-import readme from "./README.md" with { type: "text" };
+import readme from "../README.md" with { type: "text" };
 
 export function handleDocs(): Response {
   return new Response(DOCS_MD, {

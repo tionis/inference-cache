@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeEach, afterAll } from "bun:test";
-import { handleMlPredict, runnerOptions } from "../ml-predict";
-import { setRunnersForTest, candidateRunners } from "../runners";
-import { db } from "../db";
-import { hashKey } from "../auth";
+import { handleMlPredict, runnerOptions } from "../src/kinds/clip";
+import { setRunnersForTest, candidateRunners } from "../src/runners";
+import { db } from "../src/db";
+import { hashKey } from "../src/auth";
 import { resetDb } from "./setup";
-import { fromBlob } from "../cache";
+import { fromBlob } from "../src/cache";
 
 // Two fake immich runners; each replies according to its scripted mode.
 type Mode = "ok" | "500" | "400" | "html" | "badclip" | "stringclip" | "hang";

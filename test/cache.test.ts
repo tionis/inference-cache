@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { cacheKey, getCached, putCached, getCachedMany, putCachedMany } from "../cache";
-import { db } from "../db";
+import { cacheKey, getCached, putCached, getCachedMany, putCachedMany } from "../src/cache";
+import { db } from "../src/db";
 import { resetDb } from "./setup";
 
 /** Values as they come back from float32 storage. */

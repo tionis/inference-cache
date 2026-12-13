@@ -3,10 +3,10 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { migrate } from "../db";
-import { convertVectors, VECTOR_FORMAT_VERSION } from "../convert-vectors";
-import { fromBlob, cacheKey } from "../cache";
-import { hashKey } from "../auth";
+import { migrate } from "../src/db";
+import { convertVectors, VECTOR_FORMAT_VERSION } from "../src/convert-vectors";
+import { fromBlob, cacheKey } from "../src/cache";
+import { hashKey } from "../src/auth";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -87,26 +87,26 @@ describe("offline conversion, end to end", () => {
       d.close();
     }
 
-    const refused = await run(["run", "index.ts"]);
+    const refused = await run(["run", "src/index.ts"]);
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("convert-vectors");
 
     // Refuses while another connection has the database open.
     const holder = new Database(path);
     holder.query("SELECT 1 FROM api_keys").get();
-    const busy = await run(["run", "convert-vectors.ts"]);
+    const busy = await run(["run", "src/convert-vectors.ts"]);
     holder.close();
     expect(busy.code).toBe(1);
     expect(busy.err).toContain("Stop the server first");
 
-    const converted = await run(["run", "convert-vectors.ts"]);
+    const converted = await run(["run", "src/convert-vectors.ts"]);
     expect(converted.code).toBe(0);
     expect(converted.out).toContain("Converted 1 vectors, dropped 0");
-    expect((await run(["run", "convert-vectors.ts"])).out).toContain("nothing to do");
+    expect((await run(["run", "src/convert-vectors.ts"])).out).toContain("nothing to do");
 
     // Now the server starts and answers from the converted cache.
     const port = 20000 + Math.floor(Math.random() * 20000);
-    const server = Bun.spawn(["bun", "run", "index.ts"], { cwd: root, env: { ...env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
+    const server = Bun.spawn(["bun", "run", "src/index.ts"], { cwd: root, env: { ...env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
     try {
       let res: Response | undefined;
       for (let i = 0; i < 50 && !res; i++) {

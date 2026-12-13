@@ -2,7 +2,7 @@
 // version 3) to little-endian float32 BLOBs, followed by VACUUM to give back the
 // space. Run it while the server is stopped:
 //
-//   DB_PATH=/data/data.db bun run convert-vectors.ts
+//   DB_PATH=/data/data.db bun run src/convert-vectors.ts
 //
 // The server refuses to start on a database that still needs it.
 import { Database } from "bun:sqlite";

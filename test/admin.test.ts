@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { handleAdmin } from "../admin";
-import { db } from "../db";
+import { handleAdmin } from "../src/admin";
+import { db } from "../src/db";
 import { resetDb } from "./setup";
 
 const ADMIN = "test-admin-key";

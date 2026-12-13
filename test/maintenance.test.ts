@@ -1,8 +1,8 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { db } from "../db";
-import { putCached, getCachedMany } from "../cache";
-import { maintenanceOptions, pruneRequests, evictCache, runMaintenance, vacuum, databaseSize } from "../maintenance";
-import { handleAdmin } from "../admin";
+import { db } from "../src/db";
+import { putCached, getCachedMany } from "../src/cache";
+import { maintenanceOptions, pruneRequests, evictCache, runMaintenance, vacuum, databaseSize } from "../src/maintenance";
+import { handleAdmin } from "../src/admin";
 import { resetDb } from "./setup";
 
 const saved = { ...maintenanceOptions };

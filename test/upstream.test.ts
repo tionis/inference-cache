@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { fetchEmbeddings, UpstreamError, upstreamMessage, upstreamOptions } from "../upstream";
-import { vectorProblem } from "../vectors";
-import { handleEmbeddings } from "../embeddings";
-import { db } from "../db";
-import { hashKey } from "../auth";
+import { fetchEmbeddings, UpstreamError, upstreamMessage, upstreamOptions } from "../src/upstream";
+import { vectorProblem } from "../src/vectors";
+import { handleEmbeddings } from "../src/kinds/embeddings";
+import { db } from "../src/db";
+import { hashKey } from "../src/auth";
 import { resetDb } from "./setup";
 
 let savedFetch: typeof fetch;

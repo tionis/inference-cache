@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { db, migrate } from "../db";
-import { handleAdmin } from "../admin";
-import { getCachedMany, putCachedMany } from "../cache";
-import { checkBudget } from "../auth";
+import { db, migrate } from "../src/db";
+import { handleAdmin } from "../src/admin";
+import { getCachedMany, putCachedMany } from "../src/cache";
+import { checkBudget } from "../src/auth";
 import { resetDb } from "./setup";
 
 const v = (values: number[]) => Float32Array.from(values);

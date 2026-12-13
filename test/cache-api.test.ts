@@ -1,8 +1,8 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { handleCacheLookup, handleCacheCheck, MAX_CHECK_KEYS } from "../cache-api";
-import { cacheKey, putCached } from "../cache";
-import { db } from "../db";
-import { hashKey } from "../auth";
+import { handleCacheLookup, handleCacheCheck, MAX_CHECK_KEYS } from "../src/cache-api";
+import { cacheKey, putCached } from "../src/cache";
+import { db } from "../src/db";
+import { hashKey } from "../src/auth";
 import { resetDb } from "./setup";
 
 let keyId = 0;

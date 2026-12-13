@@ -1,6 +1,6 @@
-import { handleEmbeddings } from "./embeddings";
+import { handleEmbeddings } from "./kinds/embeddings";
 import { handleCacheLookup, handleCacheCheck } from "./cache-api";
-import { handleMlPredict } from "./ml-predict";
+import { handleMlPredict } from "./kinds/clip";
 import { handleAdmin } from "./admin";
 import { handleDocs, handleOpenApi } from "./docs";
 import { strategy, runnerStatus } from "./runners";

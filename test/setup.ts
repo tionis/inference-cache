@@ -1,5 +1,5 @@
-import { db } from "../db";
-import { upstreamOptions } from "../upstream";
+import { db } from "../src/db";
+import { upstreamOptions } from "../src/upstream";
 
 // Keep retry backoff out of test run time.
 upstreamOptions.backoffMs = 1;

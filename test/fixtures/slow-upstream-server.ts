@@ -8,7 +8,7 @@ const realFetch = globalThis.fetch;
   return Response.json({ data: [{ index: 0, embedding: [1, 2] }], usage: { cost: 0.01 } });
 };
 
-const { db } = await import("../../db");
-const { hashKey } = await import("../../auth");
+const { db } = await import("../../src/db");
+const { hashKey } = await import("../../src/auth");
 db.run("INSERT INTO api_keys (key_hash, key_prefix, name) VALUES (?, 'emb_', 'shutdown')", [hashKey("emb_shutdown")]);
-await import("../../index");
+await import("../../src/index");

@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { hashKey, generateKey, extractBearer, lookupApiKey, checkBudget, reserveBudget, estimateUpstreamCost } from "../auth";
-import { db } from "../db";
+import { hashKey, generateKey, extractBearer, lookupApiKey, checkBudget, reserveBudget, estimateUpstreamCost } from "../src/auth";
+import { db } from "../src/db";
 import { resetDb } from "./setup";
 
 // ── hashKey ──────────────────────────────────────────────────────────────────

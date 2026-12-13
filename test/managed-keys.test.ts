@@ -1,12 +1,12 @@
 import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "path";
-import { db, migrate } from "../db";
-import { hashKey, lookupApiKey } from "../auth";
-import { handleAdmin } from "../admin";
+import { db, migrate } from "../src/db";
+import { hashKey, lookupApiKey } from "../src/auth";
+import { handleAdmin } from "../src/admin";
 import {
   parseManagedKeys, loadManagedKeysFile, reconcileManagedKeys, ManagedKeysError,
-} from "../managed-keys";
+} from "../src/managed-keys";
 import { resetDb } from "./setup";
 
 const H1 = hashKey("emb_one");
@@ -274,7 +274,7 @@ describe("startup with MANAGED_KEYS_FILE", () => {
   test("exits non-zero on an invalid file", async () => {
     const path = join(process.env.TMPDIR ?? "/tmp", `managed-keys-bad-${Date.now()}.json`);
     await Bun.write(path, JSON.stringify([{ name: "x", key_sha256: "not-a-hash" }]));
-    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "index.ts")], {
+    const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "src", "index.ts")], {
       env: { ...process.env, DB_PATH: ":memory:", ADMIN_KEY: "k", PORT: "0", MANAGED_KEYS_FILE: path },
       stdout: "pipe", stderr: "pipe",
     });

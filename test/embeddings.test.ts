@@ -1,8 +1,8 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { handleEmbeddings, embeddingOptions } from "../embeddings";
-import { db } from "../db";
-import { generateKey, hashKey } from "../auth";
-import { cacheKey, keyModel, putCached } from "../cache";
+import { handleEmbeddings, embeddingOptions } from "../src/kinds/embeddings";
+import { db } from "../src/db";
+import { generateKey, hashKey } from "../src/auth";
+import { cacheKey, keyModel, putCached } from "../src/cache";
 import { resetDb } from "./setup";
 
 /** Values as they come back from float32 storage. */
@@ -224,7 +224,7 @@ describe("upstream fetch path", () => {
     expect(body.data[0].embedding).toEqual(f32([0.5, 0.6, 0.7]));
 
     // Verify stored in cache
-    const cached = (await import("../cache")).getCached(cacheKey(model, "fresh input"));
+    const cached = (await import("../src/cache")).getCached(cacheKey(model, "fresh input"));
     expect(cached).not.toBeNull();
     expect(cached!.embedding).toEqual(f32([0.5, 0.6, 0.7]));
   });

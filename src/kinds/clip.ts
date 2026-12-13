@@ -1,10 +1,10 @@
 import { createHash } from "crypto";
-import { db } from "./db";
-import { extractBearer, lookupApiKey } from "./auth";
-import { cacheKey, getCachedMany, putCached, vectorJson, JSON_HEADERS } from "./cache";
-import { candidateRunners, hasRunners, markRunnerDown } from "./runners";
-import { vectorProblem } from "./vectors";
-import { upstreamMessage } from "./upstream";
+import { db } from "../db";
+import { extractBearer, lookupApiKey } from "../auth";
+import { cacheKey, getCachedMany, putCached, vectorJson, JSON_HEADERS } from "../cache";
+import { candidateRunners, hasRunners, markRunnerDown } from "../runners";
+import { vectorProblem } from "../vectors";
+import { upstreamMessage } from "../upstream";
 
 type ClipEntry = {
   textual?: { modelName: string; options?: Record<string, unknown> };
