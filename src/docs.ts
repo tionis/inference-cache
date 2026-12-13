@@ -263,10 +263,18 @@ function buildOpenApiSpec(serverUrl: string) {
       },
       "/v1/models": {
         get: {
-          summary: "List available embedding models",
-          description: "Returns commonly used OpenRouter embedding model IDs. Also at /api/v1/models.",
+          summary: "List the models the proxy serves",
+          description: "OpenRouter's model list. Without a query: its embedding models, its decision and extraction " +
+            "models (each entry's `endpoints` names its API, at the same path on the proxy) and the bare OpenAI embedding " +
+            "names the proxy accepts. With a query string (such as ?output_modalities=decisions): OpenRouter's answer " +
+            "to it, refusals included. Kept for an hour; the last listing is served while OpenRouter is down. " +
+            "Also at /api/v1/models.",
           tags: ["Text embeddings"],
           security: [],
+          parameters: [
+            { name: "output_modalities", in: "query", required: false, schema: { type: "string" },
+              description: "Passed to OpenRouter, as is any other query parameter" },
+          ],
           responses: {
             "200": {
               description: "Model list",
@@ -281,9 +289,11 @@ function buildOpenApiSpec(serverUrl: string) {
                         items: {
                           type: "object",
                           properties: {
-                            id:     { type: "string" },
-                            object: { type: "string", enum: ["model"] },
+                            id:        { type: "string" },
+                            name:      { type: "string" },
+                            endpoints: { type: "array", items: { type: "string" }, description: "The API that serves it, e.g. /api/alpha/decisions" },
                           },
+                          additionalProperties: true,
                         },
                       },
                     },

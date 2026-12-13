@@ -4,6 +4,7 @@ import { handleMlPredict } from "./kinds/clip";
 import { handleDecisions, handleSystemOne } from "./kinds/decisions";
 import { handleExtractions } from "./kinds/extractions";
 import { handleAdmin } from "./admin";
+import { handleModels } from "./models";
 import { handleDocs, handleOpenApi } from "./docs";
 import { strategy, runnerStatus } from "./runners";
 import { applyManagedKeysFile } from "./managed-keys";
@@ -46,9 +47,9 @@ const server = Bun.serve({
     "/":        dashboard,
     "/admin":   dashboard,
 
-    // Models list (informational)
-    "/v1/models":     { GET: () => modelsResponse(), OPTIONS: preflight },
-    "/api/v1/models": { GET: () => modelsResponse(), OPTIONS: preflight },
+    // Model list (OpenRouter's, filtered to what the proxy serves unless a query is given)
+    "/v1/models":     { GET: guard(handleModels, openaiInternalError), OPTIONS: preflight },
+    "/api/v1/models": { GET: guard(handleModels, openaiInternalError), OPTIONS: preflight },
 
     // Embeddings proxy (text, via OpenRouter)
     "/v1/embeddings":     { POST: guard(handleEmbeddings, openaiInternalError), OPTIONS: preflight },
@@ -99,20 +100,6 @@ const server = Bun.serve({
 
 installShutdown(server, db);
 startMaintenance();
-
-function modelsResponse() {
-  return Response.json({
-    object: "list",
-    data: [
-      { id: "text-embedding-ada-002",       object: "model" },
-      { id: "text-embedding-3-small",        object: "model" },
-      { id: "text-embedding-3-large",        object: "model" },
-      { id: "openai/text-embedding-ada-002", object: "model" },
-      { id: "openai/text-embedding-3-small", object: "model" },
-      { id: "openai/text-embedding-3-large", object: "model" },
-    ],
-  });
-}
 
 console.log(`inference-cache running on port ${PORT}`);
 console.log(`Dashboard:  http://localhost:${PORT}/`);

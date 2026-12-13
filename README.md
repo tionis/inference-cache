@@ -116,6 +116,15 @@ How a request is served:
 3. The remaining misses go to OpenRouter in chunks of 256, at most 4 at a time. Each chunk is validated and cached as soon as it returns.
 4. If a chunk fails, no new chunks start, and the error message says how many inputs were cached; a retry fetches only the rest. The cost of every successful chunk is recorded against the key either way.
 
+### Model list
+
+```
+GET /v1/models
+GET /api/v1/models
+```
+
+OpenRouter's model list, needing no key. Without a query it lists the models the proxy serves: OpenRouter's embedding models, its decision and extraction models, and the bare OpenAI names (`text-embedding-3-small`, …) the embeddings route maps onto `openai/…`. Each decision or extraction model's `endpoints` names its API (`/api/alpha/decisions` or `/api/alpha/extractions`), at the same path on the proxy. With a query string, such as `?output_modalities=decisions`, the answer is OpenRouter's for that query, its `400` for an unknown filter value included. Listings are kept for an hour, and the last one is served while OpenRouter can't be reached; without one that's a `502`.
+
 ### Cache API
 
 Clients can hash their inputs locally and ask the cache directly, e.g. to sync embeddings between devices without re-sending text. Keys are hex SHA-256 digests:
