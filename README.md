@@ -176,7 +176,7 @@ curl http://localhost:8080/ml/predict \
 
 Visual requests include `imageHeight` and `imageWidth` when served from the runner (not included on cache hits).
 
-Requests with a single CLIP task are cached. Anything else (e.g. facial recognition) is passed through to a runner uncached, so immich can use the proxy as its only ML endpoint.
+Requests with a single CLIP task are cached, and concurrent requests for the same input share one runner call. Anything else (e.g. facial recognition) is passed through to a runner uncached, so immich can use the proxy as its only ML endpoint.
 
 The healthy runners are tried in strategy order. A runner that is unreachable, times out (30 s), answers 5xx or returns an unusable reply is marked down at once and the next one is tried; it rejoins after its next successful `/ping`. Replies are validated before caching.
 

@@ -153,7 +153,8 @@ function buildOpenApiSpec(serverUrl: string) {
           summary: "Immich CLIP predict (image or text)",
           description:
             "Proxy to immich-machine-learning runners. Same multipart/form-data body as the " +
-            "immich /predict endpoint. Single-CLIP requests are cached per model+content; other tasks " +
+            "immich /predict endpoint. Single-CLIP requests are cached per model+content, and concurrent " +
+            "requests for the same input share one runner call; other tasks " +
             "(e.g. facial recognition) are passed through uncached. Failing runners are skipped. " +
             "Requires IMMICH_ML_URLS on the server.",
           tags: ["CLIP"],

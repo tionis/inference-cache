@@ -61,6 +61,16 @@ describe("/ml/predict", () => {
     expect(seen).toEqual({ A: 1, B: 0 });
   });
 
+  test("concurrent requests for the same input share one runner call", async () => {
+    const [a, b] = await Promise.all([predict(clipText, "dog"), predict(clipText, "dog")]);
+    expect(await a.json()).toEqual({ clip: [1, 0.5] });
+    expect(await b.json()).toEqual({ clip: [1, 0.5] });
+    expect(seen).toEqual({ A: 1, B: 0 });
+    const logged = db.query<{ hits: number; fetched: number }, []>(
+      "SELECT SUM(cache_hits) AS hits, SUM(upstream_count) AS fetched FROM requests").get();
+    expect(logged).toEqual({ hits: 1, fetched: 1 });
+  });
+
   for (const mode of ["500", "html", "badclip"] as const) {
     test(`fails over when a runner replies ${mode}, marking it down, and caches nothing bad`, async () => {
       modes.A = mode;

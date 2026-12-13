@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
-import { db } from "../db";
 import { extractBearer, lookupApiKey } from "../auth";
-import { cacheKey, getCachedMany, putCached, vectorJson, JSON_HEADERS } from "../cache";
+import { cacheKey, getCachedMany, putCachedMany, vectorJson, JSON_HEADERS } from "../cache";
+import { Engine, logRequest } from "../engine";
 import { candidateRunners, hasRunners, markRunnerDown } from "../runners";
 import { vectorProblem } from "../vectors";
 import { upstreamMessage } from "../upstream";
@@ -92,13 +92,10 @@ function clipVector(body: Record<string, unknown>): unknown {
   }
 }
 
-function logRequest(keyId: number, model: string, cacheHit: boolean) {
-  db.run(
-    `INSERT INTO requests (key_id, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd)
-     VALUES (?, ?, 1, ?, ?, 0, 0)`,
-    [keyId, model, cacheHit ? 1 : 0, cacheHit ? 0 : 1],
-  );
-}
+/** A CLIP vector; `reply` is the runner's full reply when it was fetched rather than cached. */
+type ClipValue = { vector: Float32Array; tokens: number; reply?: RunnerReply };
+
+const engine = new Engine<ClipValue>();
 
 export async function handleMlPredict(req: Request): Promise<Response> {
   const rawKey = extractBearer(req);
@@ -140,7 +137,7 @@ export async function handleMlPredict(req: Request): Promise<Response> {
   if (!isClipOnly) {
     try {
       const reply = await callRunners(upstream, () => null);
-      logRequest(apiKey.id, `immich:${tasks.join("+") || "none"}`, false);
+      logRequest(apiKey.id, `immich:${tasks.join("+") || "none"}`, 1, 0, 1);
       return new Response(JSON.stringify(reply.body), { status: reply.status, headers: JSON_HEADERS });
     } catch (e) {
       if (!(e instanceof RunnerError)) throw e;
@@ -168,29 +165,42 @@ export async function handleMlPredict(req: Request): Promise<Response> {
       .digest("hex");
   }
 
-  // Cache hit — return embedding only (image dimensions are not stored)
-  const cached = getCachedMany([key]).get(key);
-  if (cached) {
-    logRequest(apiKey.id, modelName, true);
-    return new Response(`{"clip":${vectorJson(cached.vector)}}`, { headers: JSON_HEADERS });
-  }
-
-  let reply: RunnerReply;
+  // Runners are free, so there is no budget to check; concurrent requests for the
+  // same input still share one runner call.
+  let outcome;
   try {
-    reply = await callRunners(upstream, body => {
-      const problem = vectorProblem(clipVector(body));
-      return problem && `returned an unusable clip embedding: ${problem}`;
+    outcome = await engine.run({
+      keyId: apiKey.id,
+      budgetUsd: null,
+      model: modelName,
+      keys: [key],
+      cached: getCachedMany([key]),
+      isFailure: err => err instanceof RunnerError,
+      failure: message => new RunnerError(message, 502),
+      fetch: async ([k]) => {
+        const reply = await callRunners(upstream, body => {
+          const problem = vectorProblem(clipVector(body));
+          return problem && `returned an unusable clip embedding: ${problem}`;
+        });
+        const vector = Float32Array.from(clipVector(reply.body) as number[]);
+        putCachedMany([{ key: k!, model: modelName, vector, tokens: 0 }]);
+        return { values: new Map([[k!, { vector, tokens: 0, reply }]]), tokens: 0, costUsd: 0 };
+      },
     });
   } catch (e) {
     if (!(e instanceof RunnerError)) throw e;
     return jsonErr(e.message, e.status);
   }
+  if (outcome.failure) {
+    const e = outcome.failure as RunnerError;
+    return jsonErr(e.message, e.status);
+  }
 
-  putCached(key, modelName, clipVector(reply.body) as number[], 0);
-  logRequest(apiKey.id, modelName, false);
-
-  // Return the full runner response (includes imageHeight/imageWidth for visual requests)
-  return new Response(JSON.stringify(reply.body), { headers: JSON_HEADERS });
+  const value = outcome.values.get(key)!;
+  // A fetched reply is returned whole (it includes imageHeight/imageWidth for visual
+  // requests); a cached entry has only the embedding.
+  if (value.reply) return new Response(JSON.stringify(value.reply.body), { headers: JSON_HEADERS });
+  return new Response(`{"clip":${vectorJson(value.vector)}}`, { headers: JSON_HEADERS });
 }
 
 function jsonErr(message: string, status: number): Response {
