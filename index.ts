@@ -103,7 +103,7 @@ function modelsResponse() {
   });
 }
 
-console.log(`Embedding proxy running on port ${PORT}`);
+console.log(`inference-cache running on port ${PORT}`);
 console.log(`Dashboard:  http://localhost:${PORT}/`);
 console.log(`Text API:   POST http://localhost:${PORT}/v1/embeddings`);
 console.log(`ML predict: POST http://localhost:${PORT}/ml/predict`);

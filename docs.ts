@@ -25,7 +25,7 @@ function section(text: string, from: string, to: string): string {
   return text.slice(start, end).trim();
 }
 
-export const DOCS_MD = `# Embedding Proxy — API Reference
+export const DOCS_MD = `# inference-cache — API Reference
 
 A caching proxy for text and image embeddings. Text embeddings are forwarded to
 OpenRouter; image/text CLIP embeddings are forwarded to immich-machine-learning
@@ -40,7 +40,7 @@ function buildOpenApiSpec(serverUrl: string) {
   return {
     openapi: "3.1.0",
     info: {
-      title: "Embedding Proxy",
+      title: "inference-cache",
       version: "1.0.0",
       description:
         "Caching proxy for text embeddings (via OpenRouter) and image/text CLIP embeddings " +

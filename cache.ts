@@ -31,7 +31,7 @@ export type CachedEmbedding = { vector: Float32Array; tokens: number; model: str
 
 // Float32Array uses the platform's byte order; the stored and base64 forms are little-endian.
 if (new Uint8Array(new Float32Array([1]).buffer)[3] !== 0x3f) {
-  throw new Error("embedding-proxy needs a little-endian platform");
+  throw new Error("inference-cache needs a little-endian platform");
 }
 
 /** The stored form of a vector. */

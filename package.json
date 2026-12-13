@@ -1,5 +1,5 @@
 {
-  "name": "embedding-proxy",
+  "name": "inference-cache",
   "module": "index.ts",
   "type": "module",
   "private": true,

@@ -101,7 +101,7 @@ async function fetchOnce(model: string, inputs: string[], opts: EmbeddingOptions
         "Content-Type": "application/json",
         "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY ?? ""}`,
         // OpenRouter's app attribution: optional, and only this deployment knows its URL.
-        "X-Title": "embedding-proxy",
+        "X-Title": "inference-cache",
         ...(process.env.OPENROUTER_APP_URL ? { "HTTP-Referer": process.env.OPENROUTER_APP_URL } : {}),
       },
       body: JSON.stringify({ model, input: inputs, ...(opts.dimensions !== undefined ? { dimensions: opts.dimensions } : {}) }),

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Embedding proxy</title>
+<title>inference-cache</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -204,7 +204,7 @@
 <body>
 
 <div id="signin" class="signin" hidden>
-  <h1>Embedding proxy</h1>
+  <h1>inference-cache</h1>
   <p class="quiet">Enter the admin key this server was started with (<code>ADMIN_KEY</code>).</p>
   <form id="signin-form">
     <label>Admin key
@@ -227,7 +227,7 @@
           <rect x="14" y="15" width="3" height="2" rx="1" fill="var(--fetched)"/>
           <rect x="14" y="1" width="3" height="12.5" rx="1" fill="var(--hit)"/>
         </svg>
-        Embedding proxy
+        inference-cache
       </a>
       <nav class="nav" aria-label="Sections">
         <a href="#/" data-route="overview">Overview</a>
@@ -751,7 +751,7 @@ async function render({ quiet = false } = {}) {
   document.querySelectorAll('.nav a').forEach(a => {
     if (a.dataset.route === r.nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  document.title = `${titles[r.name]} – Embedding proxy`;
+  document.title = `${titles[r.name]} – inference-cache`;
 
   let slow;
   if (!quiet) {

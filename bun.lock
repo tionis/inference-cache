@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "embedding-proxy",
+      "name": "inference-cache",
       "devDependencies": {
         "@types/bun": "latest",
       },

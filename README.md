@@ -1,6 +1,6 @@
-# embedding-proxy
+# inference-cache
 
-An embedding proxy with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
+A caching proxy for model inference, with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
 
 ## Features
 
@@ -290,7 +290,7 @@ Versions before float32 storage kept vectors as JSON text, about five times the 
 DB_PATH=./data.db bun run convert-vectors
 
 # With the container (stop the service first; same volume, same image)
-podman run --rm -v /srv/embeddings:/data:Z ghcr.io/tionis/embedding-proxy:latest bun run /app/convert-vectors.ts
+podman run --rm -v /srv/embeddings:/data:Z ghcr.io/tionis/inference-cache:latest bun run /app/convert-vectors.ts
 ```
 
 It converts every vector (entries whose text isn't a valid vector are dropped), then compacts the file. It refuses to run while anything else has the database open, and an interrupted run continues where it stopped. On a 5.5 GB database with 150,000 vectors it took 48 s to convert and 30 s to compact, ending at 1.3 GB; compacting needs free disk space about the database's size. A database without cached vectors needs no conversion.
@@ -302,7 +302,7 @@ docker run -p 8080:8080 \
   -e ADMIN_KEY=your-secret \
   -e OPENROUTER_API_KEY=sk-or-... \
   -v /path/to/data:/data \
-  embedding-proxy
+  inference-cache
 ```
 
 Mount a volume at `/data` to persist the database across restarts.
