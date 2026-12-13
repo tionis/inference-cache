@@ -405,7 +405,7 @@ function niceMax(v) {
 let chartSeq = 0;
 const charts = new Map(); // element id -> days
 
-function chartBlock(daily, title) {
+function chartBlock(daily, title, source = 'Fetched from OpenRouter') {
   const id = 'chart' + (++chartSeq);
   const days = last30(daily);
   charts.set(id, days);
@@ -415,10 +415,10 @@ function chartBlock(daily, title) {
       <div class="chart-head">
         <span class="title">${esc(title)}</span>
         <span class="key"><span class="swatch hit"></span>From the cache</span>
-        <span class="key"><span class="swatch fetched"></span>Fetched from OpenRouter</span>
+        <span class="key"><span class="swatch fetched"></span>${esc(source)}</span>
       </div>
       <div class="plot" tabindex="0" role="img"
-           aria-label="${esc(title)}, last 30 days: inputs answered from the cache and fetched from OpenRouter. Use the arrow keys to read each day."></div>
+           aria-label="${esc(title)}, last 30 days: answered from the cache, or ${esc(source.toLowerCase())}. Use the arrow keys to read each day."></div>
       <div class="tip" hidden></div>
       <details class="as-table" data-keep="${esc(title)}">
         <summary>Show as a table</summary>
@@ -434,6 +434,26 @@ function chartBlock(daily, title) {
         </div>
       </details>
     </div>`;
+}
+
+/** What one input of a kind is, and where a cache miss is answered. */
+const KINDS = {
+  embeddings:  { units: 'Texts embedded',      source: 'Fetched from OpenRouter' },
+  clip:        { units: 'CLIP images and texts', source: 'Computed by the immich runners' },
+  decisions:   { units: 'Questions decided',   source: 'Fetched from OpenRouter' },
+  extractions: { units: 'Extractions',         source: 'Fetched from OpenRouter' },
+};
+
+/**
+ * One chart per kind with traffic in the last 30 days, since texts, images, questions and
+ * extractions don't add up; the summed chart when there is none, or no breakdown (an older server).
+ */
+function kindCharts(byKind, daily, suffix = '') {
+  const kinds = [...new Set((byKind ?? []).filter(r => r.total_inputs > 0).map(r => r.kind))]
+    .sort((a, b) => Object.keys(KINDS).indexOf(a) - Object.keys(KINDS).indexOf(b));
+  if (!kinds.length) return chartBlock(daily, 'Inputs per day' + suffix);
+  return kinds.map(k => chartBlock(byKind.filter(r => r.kind === k),
+    `${KINDS[k]?.units ?? k} per day${suffix}`, KINDS[k]?.source)).join('');
 }
 
 function drawCharts() {
@@ -604,7 +624,7 @@ const pages = {
       <p class="lede-sub">${g.total_inputs
         ? `All time: ${num(g.total_inputs)} inputs, ${pct(g.cache_hits, g.total_inputs)} from the cache, ${usd(g.total_cost_usd)} spent. ${num(c.total_entries)} results cached.`
         : '<a href="#/keys">Create a key</a>, then see <a href="#/api">how to call the API</a>.'}</p>
-      ${chartBlock(g.daily, 'Inputs per day')}
+      ${kindCharts(g.daily_by_kind, g.daily)}
       <div class="grid-2">
         <section>
           <h2>Models</h2>
@@ -671,7 +691,7 @@ const pages = {
         <div><dt>From the cache</dt><dd>${pct(s.cache_hits, s.total_inputs)}</dd></div>
         <div><dt>Spent</dt><dd>${spent(s.total_cost_usd, t.budget_usd)}</dd></div>
       </dl>
-      ${chartBlock(t.daily ?? [], 'Inputs per day with this key')}
+      ${kindCharts(t.daily_by_kind, t.daily ?? [], ' with this key')}
       <section>
         <h2>Models</h2>
         ${modelTable(t.by_model, { withRequests: true })}

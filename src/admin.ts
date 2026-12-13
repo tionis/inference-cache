@@ -100,7 +100,7 @@ function getToken(id: number) {
     FROM usage_daily WHERE key_id = ? GROUP BY day ORDER BY day DESC LIMIT 30
   `).all(id);
 
-  return { ...key, stats, by_model: byModel, daily };
+  return { ...key, stats, by_model: byModel, daily, daily_by_kind: dailyByKind(id) };
 }
 
 function createToken(name: string, budgetUsd?: number | null) {
@@ -205,7 +205,24 @@ function globalStats() {
     FROM usage_daily GROUP BY model ORDER BY total_inputs DESC
   `).all();
 
-  return { ...totals, daily, by_model: byModel };
+  return { ...totals, daily, daily_by_kind: dailyByKind(null), by_model: byModel };
+}
+
+/**
+ * The last 30 days per kind: their inputs are texts, images, questions or extractions,
+ * which the dashboard charts apart rather than adding up. For one key, or all of them.
+ */
+function dailyByKind(keyId: number | null) {
+  return db.query<{
+    date: string; kind: string; requests: number; total_inputs: number;
+    cache_hits: number; upstream_count: number; cost_usd: number;
+  }, [number | null, number | null]>(`
+    SELECT day AS date, kind, SUM(requests) AS requests, SUM(inputs) AS total_inputs, SUM(cache_hits) AS cache_hits,
+           SUM(upstream_count) AS upstream_count, SUM(cost_usd) AS cost_usd
+    FROM usage_daily
+    WHERE (?1 IS NULL OR key_id = ?2) AND day >= date('now', '-29 days')
+    GROUP BY day, kind ORDER BY day DESC, kind
+  `).all(keyId, keyId);
 }
 
 // --- Router ---

@@ -312,3 +312,23 @@ describe("POST /admin/tokens id", () => {
     expect(detail.name).toBe("with-id");
   });
 });
+
+describe("daily totals by kind", () => {
+  beforeEach(resetDb);
+
+  test("/admin/stats and a key's details break the last 30 days down by kind", async () => {
+    const { id } = await json(await handleAdmin(req("POST", "/admin/tokens", { name: "k" }), "/admin/tokens"));
+    const log = db.prepare("INSERT INTO requests (key_id, kind, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, 0, ?)");
+    log.run(id, "embeddings", "qwen/qwen3-embedding-8b", 10, 4, 6, 0.01);
+    log.run(id, "decisions", "typesafe/jev-1.14", 3, 1, 2, 0.002);
+    log.run(id, "decisions", "typesafe/jev-1.14", 2, 2, 0, 0);
+
+    const stats = await json(await handleAdmin(req("GET", "/admin/stats"), "/admin/stats"));
+    const rows = stats.global.daily_by_kind.map((r: any) => [r.kind, r.total_inputs, r.cache_hits, r.upstream_count]);
+    expect(rows).toEqual([["decisions", 5, 3, 2], ["embeddings", 10, 4, 6]]);
+    expect(stats.global.daily[0].total_inputs).toBe(15);
+
+    const key = await json(await handleAdmin(req("GET", `/admin/tokens/${id}`), `/admin/tokens/${id}`));
+    expect(key.daily_by_kind.map((r: any) => r.kind)).toEqual(["decisions", "embeddings"]);
+  });
+});
