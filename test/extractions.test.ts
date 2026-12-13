@@ -105,6 +105,31 @@ describe("POST /api/alpha/extractions", () => {
     expect(sent).toHaveLength(4);
   });
 
+  test("a no-cache refresh replaces the cached reply for later requests", async () => {
+    const key = insertKey();
+    await extract(key, base);
+    reply = body => defaultReply(body).json().then((j: any) => { j.answers.age.value = 37; return Response.json(j); }) as any;
+    await extract(key, base, { "Cache-Control": "no-cache" });
+    const later = await (await extract(key, base)).json() as any;
+    expect(later.answers.age.value).toBe(37);
+    expect(sent).toHaveLength(2);
+  });
+
+  test("a reply joined from a concurrent no-store request is cached by a request that allows it", async () => {
+    const key = insertKey();
+    const gate = Promise.withResolvers<void>();
+    reply = async body => { await gate.promise; return defaultReply(body); };
+    const a = extract(key, base, { "Cache-Control": "no-store" });
+    await Bun.sleep(5);
+    const b = extract(key, base);
+    await Bun.sleep(5);
+    gate.resolve();
+    await Promise.all([a, b]);
+    expect(cachedCount()).toBe(1);
+    await extract(key, base);
+    expect(sent).toHaveLength(1);
+  });
+
   test("a reply missing a field's answer is a 502, not cached, with its cost logged", async () => {
     reply = () => Response.json({ model: "m", answers: { name: { type: "text", value: "Ada" } }, usage: { input_tokens: 5, output_tokens: 0, cost: 0.25 } });
     const res = await extract(insertKey(), base);

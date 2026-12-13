@@ -39,6 +39,11 @@ export type Outcome<V> = {
   values: Map<string, V>;
   /** Distinct keys fetched (and paid for) by this request. */
   fetched: number;
+  /**
+   * Values a concurrent request fetched for this one. That request stored them by its
+   * own rules (it may have been told not to cache); a kind stores them by this one's.
+   */
+  shared: Map<string, V>;
   /** Distinct keys that were not cached. */
   missing: number;
   /** The first upstream failure, if any input could not be served. */
@@ -197,6 +202,6 @@ export class Engine<V> {
     const values = new Map<string, V>(cached);
     for (const [k, v] of shared) values.set(k, v);
     for (const [k, v] of fetched) values.set(k, v);
-    return { values, fetched: fetched.size, missing: missing.size, failure };
+    return { values, fetched: fetched.size, shared, missing: missing.size, failure };
   }
 }

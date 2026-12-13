@@ -188,7 +188,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
           values.set(k, { result: answer as Answer, tokens: tokensEach, snapshot, provider });
         }
         // Refusals are served but not cached: asking again is cheap, and caching one would make it permanent.
-        if (store) storeResults("decisions", model, [...values].filter(([, c]) => c.result.type !== "refusal"));
+        if (store) storeResults("decisions", model, [...values].filter(([, c]) => c.result.type !== "refusal"), { replace: !lookup });
         return { values, tokens: inputTokens, costUsd };
       },
     });
@@ -196,6 +196,11 @@ export async function handleDecisions(req: Request): Promise<Response> {
     if (e instanceof BudgetExceeded) return openRouterError(429, e.message, "insufficient_quota", "budget_exceeded");
     if (e instanceof UpstreamError) return openRouterError(e.status, e.message, e.type, e.code);
     throw e;
+  }
+
+  // Answers joined from a concurrent request's call: that request may not have cached them.
+  if (store && outcome.shared.size > 0) {
+    storeResults("decisions", model, [...outcome.shared].filter(([, c]) => c.result.type !== "refusal"));
   }
 
   if (outcome.failure) {

@@ -331,6 +331,11 @@ function migrateSummaries(target: Database) {
     END
   `);
   target.run(`
+    CREATE TRIGGER IF NOT EXISTS results_stats_update AFTER UPDATE OF tokens ON results_cache BEGIN
+      UPDATE cache_stats SET tokens = tokens + NEW.tokens - OLD.tokens WHERE model = OLD.model;
+    END
+  `);
+  target.run(`
     CREATE TRIGGER IF NOT EXISTS results_stats_hit_insert AFTER INSERT ON cache_hits BEGIN
       UPDATE cache_stats SET hits = hits + NEW.hit_count
       WHERE model = (SELECT model FROM results_cache WHERE cache_key = NEW.cache_key);

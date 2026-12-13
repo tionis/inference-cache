@@ -181,6 +181,37 @@ describe("POST /api/alpha/decisions", () => {
     expect(sent).toHaveLength(5);
   });
 
+  test("a no-cache refresh replaces the cached answer for later requests", async () => {
+    const key = insertKey();
+    const one = { ...base, questions: { spam: questions.spam } };
+    await decide(key, one);
+    reply = body => Response.json({ model: "typesafe/jev-1.14-20261201", answers: { spam: { type: "noul", noul: 0.3 } },
+      usage: { input_tokens: 50, output_tokens: 1, cost: 0.001 } });
+    const fresh = await (await decide(key, one, { "Cache-Control": "no-cache" })).json() as any;
+    expect(fresh.answers.spam.noul).toBe(0.3);
+    const later = await (await decide(key, one)).json() as any;
+    expect(later.answers.spam.noul).toBe(0.3);
+    expect(later.model).toBe("typesafe/jev-1.14-20261201");
+    expect(sent).toHaveLength(2);
+    expect(db.query("SELECT entries, tokens FROM cache_stats").get()).toEqual({ entries: 1, tokens: 50 });
+  });
+
+  test("an answer joined from a concurrent no-store request is cached by a request that allows it", async () => {
+    const key = insertKey();
+    const gate = Promise.withResolvers<void>();
+    reply = body => gate.promise.then(() => defaultReply(body)) as any;
+    const a = decide(key, base, { "Cache-Control": "no-store" });
+    await Bun.sleep(5);
+    const b = decide(key, base);
+    await Bun.sleep(5);
+    gate.resolve();
+    await Promise.all([a, b]);
+    expect(sent).toHaveLength(1);
+    expect(cachedCount()).toBe(2);
+    await decide(key, base);
+    expect(sent).toHaveLength(1);
+  });
+
   test("with assets, only missing questions go, with the assets the state or they refer to", async () => {
     const key = insertKey();
     const assets = {

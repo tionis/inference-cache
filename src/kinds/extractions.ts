@@ -104,7 +104,7 @@ export async function handleExtractions(req: Request): Promise<Response> {
           snapshot: typeof got.model === "string" ? got.model : null,
           provider: typeof got.provider === "string" ? got.provider : null,
         };
-        if (store) storeResults("extractions", model, [[key, cached]]);
+        if (store) storeResults("extractions", model, [[key, cached]], { replace: !lookup });
         return { values: new Map([[key, cached]]), tokens: inputTokens, costUsd };
       },
     });
@@ -113,6 +113,9 @@ export async function handleExtractions(req: Request): Promise<Response> {
     if (e instanceof UpstreamError) return openRouterError(e.status, e.message, e.type, e.code);
     throw e;
   }
+
+  // A reply joined from a concurrent request's call: that request may not have cached it.
+  if (store && outcome.shared.size > 0) storeResults("extractions", model, [...outcome.shared]);
 
   if (outcome.failure) {
     const e = outcome.failure as UpstreamError;

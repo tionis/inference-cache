@@ -65,11 +65,18 @@ export function getResults<T>(keys: string[]): Map<string, CachedResult<T>> {
   return found;
 }
 
-/** Store results; keys already cached are left as they are. */
-export function storeResults<T>(kind: string, model: string, entries: [string, CachedResult<T>][]): void {
+/**
+ * Store results. Keys already cached are left as they are, unless `replace` is set (a
+ * refresh asked for with Cache-Control: no-cache), which overwrites them.
+ */
+export function storeResults<T>(
+  kind: string, model: string, entries: [string, CachedResult<T>][], { replace = false } = {},
+): void {
   const insert = db.query(
     `INSERT INTO results_cache (cache_key, kind, model, snapshot, provider, result, tokens)
-     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cache_key) DO NOTHING`
+     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(cache_key) DO ${replace
+      ? "UPDATE SET snapshot = excluded.snapshot, provider = excluded.provider, result = excluded.result, tokens = excluded.tokens"
+      : "NOTHING"}`
   );
   db.transaction(() => {
     for (const [k, c] of entries) {
