@@ -62,7 +62,7 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] OpenRouter Decisions API (`POST /api/alpha/decisions`), cached per question, OpenRouter's request, reply and error shapes
 - [x] Check with a real call whether OpenRouter's `usage.cost` for decisions is USD: it is (281 input tokens × $0.042/M = $0.0000118 reported, 2026-12-13), so budgets are right
 - [x] Pass OpenRouter's reply through whole (annotations and future fields); at most 256 questions per request
-- [ ] Find how questions refer to `assets`, so a request with assets can send only its missing questions
+- [x] Requests with `assets` send only their missing questions: a reference is an asset's key in a string of `state`, `instructions` or `criteria`, and a partial request carries the assets those refer to
 - [ ] Maybe: OpenRouter's Extractions API (`POST /api/alpha/extractions`) as the next kind
 
 ## Considered, not now

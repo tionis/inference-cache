@@ -92,6 +92,26 @@ export function answerProblem(answer: unknown, type: string): string | null {
   }
 }
 
+/** Every string value in `value` at any depth; object keys are left out. */
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) strings(v, out);
+  else if (isObject(value)) for (const v of Object.values(value)) strings(v, out);
+  return out;
+}
+
+/**
+ * The assets a request for `questions` about `state` refers to. OpenRouter reads an
+ * asset's key written anywhere in a string of the state or of a question's
+ * instructions or criteria (inside longer text too) as a reference, and rejects a
+ * request with an asset nothing refers to; object keys never count.
+ */
+export function referencedAssets(assets: Record<string, unknown>, state: unknown, questions: Question[]): Record<string, unknown> {
+  const texts = strings(state);
+  for (const q of questions) strings([q.instructions, q.criteria], texts);
+  return Object.fromEntries(Object.entries(assets).filter(([name]) => texts.some(t => t.includes(name))));
+}
+
 /** Cached answers for `keys`; records the hits. A key listed n times counts n hits. */
 function getCachedAnswers(keys: string[]): Map<string, Cached> {
   const found = new Map<string, Cached>();
@@ -173,9 +193,6 @@ export async function handleDecisions(req: Request): Promise<Response> {
   const idOf = new Map<string, string>(); // cache key -> first question ID with it
   keys.forEach((k, i) => { if (!idOf.has(k)) idOf.set(k, ids[i]!); });
 
-  // OpenRouter rejects assets no question in the request refers to, so a request
-  // with assets sends all its questions whenever any is missing.
-  const sendAll = isObject(body.assets) && Object.keys(body.assets).length > 0;
   const forward: Record<string, string> = {};
   const sessionHeader = req.headers.get("x-session-id");
   if (sessionHeader) forward["X-Session-Id"] = sessionHeader;
@@ -198,8 +215,16 @@ export async function handleDecisions(req: Request): Promise<Response> {
       isFailure: err => err instanceof UpstreamError,
       failure: message => new UpstreamError(message),
       fetch: async (miss) => {
-        const sent = sendAll ? ids : miss.map(k => idOf.get(k)!);
-        const payload = { ...body, questions: Object.fromEntries(sent.map(id => [id, byId[id]])) };
+        const sent = miss.map(k => idOf.get(k)!);
+        const payload: Record<string, unknown> = { ...body, questions: Object.fromEntries(sent.map(id => [id, byId[id]])) };
+        // OpenRouter rejects assets nothing in the request refers to. When only some
+        // questions go, the assets only the others used are left out; the whole
+        // request is forwarded as it came, so a client's own mistake still fails as it would.
+        if (isObject(body.assets) && sent.length < new Set(keys).size) {
+          const used = referencedAssets(body.assets, body.state, sent.map(id => byId[id]!));
+          if (Object.keys(used).length > 0) payload.assets = used;
+          else delete payload.assets;
+        }
         const { body: reply, headerCost } = await postOpenRouter("/alpha/decisions", payload, r => isObject(r?.answers), forward);
         const usage = isObject(reply?.usage) ? reply.usage : {};
         const inputTokens = finite(usage.input_tokens) ? usage.input_tokens as number : 0;

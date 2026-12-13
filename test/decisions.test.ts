@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterAll } from "bun:test";
-import { handleDecisions, canonicalJson, answerProblem } from "../src/kinds/decisions";
+import { handleDecisions, canonicalJson, answerProblem, referencedAssets } from "../src/kinds/decisions";
 import { handleAdmin } from "../src/admin";
 import { maintenanceOptions, evictCache } from "../src/maintenance";
 import { db } from "../src/db";
@@ -181,13 +181,44 @@ describe("POST /api/alpha/decisions", () => {
     expect(sent).toHaveLength(5);
   });
 
-  test("with assets, a miss sends every question, since each asset must be referenced", async () => {
+  test("with assets, only missing questions go, with the assets the state or they refer to", async () => {
     const key = insertKey();
-    const withAssets = { ...base, assets: { photo: { type: "image", format: "png", data_base64: "AAAA" } } };
-    await decide(key, { ...withAssets, questions: { spam: questions.spam } });
-    await decide(key, withAssets);
-    expect(Object.keys(sent[1]!.body.questions)).toEqual(["spam", "topic"]);
-    expect(sent[1]!.body.assets).toEqual(withAssets.assets);
+    const assets = {
+      found: { type: "image", format: "png", data_base64: "AAAA" },
+      poster: { type: "image", format: "png", data_base64: "BBBB" },
+      flyer: { type: "image", format: "png", data_base64: "CCCC" },
+    };
+    const qs = {
+      same: { type: "noul", instructions: "Is the dog in `photo` the dog on this poster: poster?" },
+      cute: { type: "noul", instructions: "Is the dog in `photo` cute?" },
+      kind: { type: "choice", criteria: { flyer: "Like the flyer", other: "Something else" }, instructions: "Which, compared to flyer?" },
+    };
+    const request = { model: "typesafe/jev-1.14", state: { photo: "found" }, assets, questions: qs };
+    // Cold: the whole request goes as it came, assets and all.
+    await decide(key, { ...request, questions: { cute: qs.cute } , assets: { found: assets.found } });
+    expect(sent[0]!.body.assets).toEqual({ found: assets.found });
+
+    await decide(key, request);
+    // "cute" was cached under a different context (other assets), so all three are missing:
+    // the whole request goes as it came.
+    expect(Object.keys(sent[1]!.body.questions)).toEqual(["same", "cute", "kind"]);
+    expect(sent[1]!.body.assets).toEqual(assets);
+
+    await decide(key, { ...request, questions: { cute: qs.cute, same: qs.same, other: { type: "noul", instructions: "Is it outside?" } } });
+    // Only "other" is missing; it names no asset, so only the one the state uses goes.
+    expect(Object.keys(sent[2]!.body.questions)).toEqual(["other"]);
+    expect(sent[2]!.body.assets).toEqual({ found: assets.found });
+  });
+
+  test("a partial request without any referenced asset sends none", async () => {
+    const key = insertKey();
+    const assets = { poster: { type: "image", format: "png", data_base64: "BBBB" } };
+    const request = { model: "typesafe/jev-1.14", state: "a lost dog", assets,
+      questions: { a: { type: "noul", instructions: "Is it on the poster: poster?" } } };
+    await decide(key, request);
+    await decide(key, { ...request, questions: { ...request.questions, b: { type: "noul", instructions: "Is it big?" } } });
+    expect(Object.keys(sent[1]!.body.questions)).toEqual(["b"]);
+    expect("assets" in sent[1]!.body).toBe(false);
   });
 
   test("forwards the X-Session-Id header", async () => {
@@ -299,5 +330,13 @@ describe("helpers", () => {
     expect(answerProblem({ type: "choice", choice: "a" }, "choice")).not.toBeNull();
     expect(answerProblem({ type: "noul", noul: 0.2 }, "choice")).not.toBeNull();
     expect(answerProblem(null, "noul")).not.toBeNull();
+  });
+
+  test("referencedAssets finds keys in state, instructions and criteria values, not in object keys", () => {
+    const assets = { a1: 1, b2: 2, c3: 3, d4: 4 };
+    const used = referencedAssets(assets, { a1: "x", nested: ["see b2 here"] }, [
+      { type: "choice", criteria: { d4: "option named like an asset", o: "compare with c3" } },
+    ]);
+    expect(Object.keys(used).sort()).toEqual(["b2", "c3"]);
   });
 });

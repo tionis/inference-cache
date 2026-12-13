@@ -168,7 +168,7 @@ How a request is served:
 Up to 256 questions per request (the proxy's limit, since missing questions go upstream in one call).
 
 1. **Each question is cached on its own.** Decision models answer the questions of a request independently, so an answer is keyed by the model, the request's context (`state`, `assets` and any field the proxy doesn't know, in case it changes the answer) and the question itself, not its ID. Renaming a question still hits the cache. `provider`, `session_id`, `trace` and `user` are forwarded but don't count.
-2. **Only missing questions go upstream**, in one call. A request with `assets` sends all its questions whenever any is missing, because OpenRouter rejects assets that no question in the request uses.
+2. **Only missing questions go upstream**, in one call. OpenRouter rejects assets nothing in a request refers to (a reference is the asset's key written in a string of `state`, `instructions` or `criteria`), so such a partial request carries only the assets the state or the questions sent refer to. A request sent whole is forwarded as it came.
 3. **Concurrent requests share one call** for the same question, as for embeddings, and the [budget](#budget-enforcement) applies the same way.
 4. **What isn't cached:** refusals (`"type": "refusal"`) are served but not kept, and aliases starting with `~` (such as `~typesafe/jev-latest`) are passed through uncached, since they move to new models. A request with `Cache-Control: no-cache` asks again and caches the new answer; `no-store` asks again and leaves the cache as it was.
 

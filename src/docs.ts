@@ -608,7 +608,7 @@ function decisionsOperation() {
     description:
       "OpenRouter's Decisions API (alpha), forwarded and cached per question: answers are keyed by the model, " +
       "the state, assets and unknown fields, and the question (not its ID). Only missing questions are sent " +
-      "upstream (all of them when the request has assets). Refusals and ~aliases are not cached. " +
+      "upstream, with the assets they or the state refer to. Refusals and ~aliases are not cached. " +
       "Cache-Control: no-cache asks again; no-store also leaves the cache unchanged. Errors use OpenRouter's format.",
     tags: ["Decisions"],
     parameters: [
