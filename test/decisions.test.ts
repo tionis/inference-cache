@@ -252,6 +252,22 @@ describe("POST /api/alpha/decisions", () => {
     expect("assets" in sent[1]!.body).toBe(false);
   });
 
+  test("assets are keyed by their content, not their names, which go upstream as sent", async () => {
+    const key = insertKey();
+    const img = (b: string) => ({ type: "image", format: "png", data_base64: b });
+    const ask = (name: string, data: string) => decide(key, {
+      model: "typesafe/jev-1.14", state: `Photo: ${name}`, assets: { [name]: img(data) },
+      questions: { cat: { type: "noul", instructions: `Is there a cat in ${name}?` } },
+    });
+    await ask("<image:aaaa>", "AAAA");
+    expect(sent[0]!.body.state).toBe("Photo: <image:aaaa>");
+    expect(Object.keys(sent[0]!.body.assets)).toEqual(["<image:aaaa>"]);
+    // Another name for the same picture is a hit; another picture under the old name is not.
+    expect((await ask("<image:bbbb>", "AAAA")).headers.get("X-Cache-Hits")).toBe("1");
+    expect((await ask("<image:aaaa>", "BBBB")).headers.get("X-Cache-Hits")).toBe("0");
+    expect(sent).toHaveLength(2);
+  });
+
   test("forwards the X-Session-Id header", async () => {
     await decide(insertKey(), base, { "X-Session-Id": "abc" });
     expect(sent[0]!.headers.get("X-Session-Id")).toBe("abc");
@@ -388,7 +404,34 @@ describe("POST /api/v1/systemone (TypeSafe's SDK)", () => {
     expect(sent).toHaveLength(1); // the second was a cache hit
     expect((await systemOne(key, {}, { "Content-Encoding": "zstd" }, new Uint8Array([1, 2, 3]))).status).toBe(400);
     expect((await systemOne(key, {}, { "Content-Encoding": "compress" }, json)).status).toBe(415);
-    expect((await systemOne(key, {}, { "Content-Type": "multipart/form-data; boundary=x" }, json)).status).toBe(415);
+    expect((await systemOne(key, {}, { "Content-Type": "multipart/form-data; boundary=x" }, json)).status).toBe(400);
+  });
+
+  test("the SDK's multipart form: image parts become base64 assets, and the form may be compressed", async () => {
+    const key = insertKey();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const form = (payload: object, file: Blob) => {
+      const f = new FormData();
+      f.append("request", new Blob([JSON.stringify(payload)], { type: "application/json" }));
+      f.append("asset-0", file, "asset-0");
+      return new Response(f);
+    };
+    const payload = { model: "jev-1.14", state: "Is <image:ab> a cat?", questions, assets: { "<image:ab>": { type: "image", part: "asset-0" } } };
+    const r = form(payload, new Blob([png], { type: "image/png" }));
+    const ct = r.headers.get("content-type")!; // before the body is read: Bun drops it after
+    const bytes = new Uint8Array(await r.arrayBuffer());
+
+    const res = await systemOne(key, {}, { "Content-Type": ct, "Content-Encoding": "zstd" }, Bun.zstdCompressSync(bytes));
+    expect(res.status).toBe(200);
+    expect(sent[0]!.body.assets).toEqual({ "<image:ab>": { type: "image", format: "png", data_base64: Buffer.from(png).toString("base64") } });
+
+    // The same image as JSON hits the cache: the key is the image, not how it was sent.
+    const again = await decide(key, { ...sent[0]!.body, model: "typesafe/jev-1.14" });
+    expect(again.headers.get("X-Cache-Hits")).toBe("2");
+
+    const gif = form(payload, new Blob([new Uint8Array([0x47, 0x49, 0x46])], { type: "image/gif" }));
+    const gifType = gif.headers.get("content-type")!;
+    expect((await systemOne(key, {}, { "Content-Type": gifType }, new Uint8Array(await gif.arrayBuffer()))).status).toBe(400);
   });
 
   test("systemOneModel", () => {

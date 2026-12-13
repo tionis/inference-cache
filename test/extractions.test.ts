@@ -95,6 +95,16 @@ describe("POST /api/alpha/extractions", () => {
     expect(sent).toHaveLength(5);
   });
 
+  test("assets are keyed by their content, not their names", async () => {
+    const key = insertKey();
+    const img = { type: "image", format: "png", data_base64: "AAAA" };
+    await extract(key, { ...base, state: "Receipt: <r1>", assets: { "<r1>": img } });
+    expect((await extract(key, { ...base, state: "Receipt: <r2>", assets: { "<r2>": img } })).headers.get("X-Cache-Hits")).toBe("1");
+    expect(sent[0]!.body.state).toBe("Receipt: <r1>");
+    await extract(key, { ...base, state: "Receipt: <r1>", assets: { "<r1>": { ...img, data_base64: "BBBB" } } });
+    expect(sent).toHaveLength(2);
+  });
+
   test("aliases and Cache-Control: no-store are not cached; no-cache asks again", async () => {
     const key = insertKey();
     await extract(key, { ...base, model: "~cloudflare/latest" });

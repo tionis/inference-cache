@@ -11,7 +11,7 @@ import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
   isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
-  readJsonBody,
+  readJsonBody, keyedByContent,
   type CachedResult,
 } from "../results-cache";
 
@@ -61,7 +61,7 @@ export async function handleExtractions(req: Request): Promise<Response> {
   // Everything else (state, assets, reference_date, field options) is OpenRouter's to check.
 
   const { lookup, store } = cachePolicy(req, model);
-  const key = extractionKey(model, body);
+  const key = extractionKey(model, keyedByContent(body));
   const forward: Record<string, string> = {};
   const sessionHeader = req.headers.get("x-session-id");
   if (sessionHeader) forward["X-Session-Id"] = sessionHeader;

@@ -69,7 +69,7 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] TypeSafe's SDK through the proxy: OpenRouter's System One API (`/api/v1/systemone`) shares the decisions cache, bare model IDs map to OpenRouter's, zstd/gzip bodies accepted. Checked with `@typesafe-ai/sdk` 0.7.0 on Node (on Bun that version can't read any response)
 - [x] `/v1/models` is OpenRouter's list of the embedding, decision and extraction models the proxy serves, or its answer to a query such as `?output_modalities=decisions`
 - [x] Dashboard: one daily chart per kind instead of adding texts, images, questions and extractions together
-- [ ] TypeSafe's SDK sends image assets as multipart, which the proxy refuses (415). Support it if a client needs images through the SDK
+- [x] Images through TypeSafe's SDK: its multipart form becomes OpenRouter's base64 assets, and assets are cached by content, since the SDK names each image object randomly. Checked live with a 512×512 PNG on Node (TypeSafe refuses a 64×64 one: "Invalid image dimensions")
 
 ## Considered, not now
 

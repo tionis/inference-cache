@@ -11,7 +11,7 @@ import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
   isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
-  readJsonBody,
+  readJsonBody, keyedByContent,
   type CachedResult,
 } from "../results-cache";
 
@@ -156,8 +156,9 @@ async function serveDecisions(req: Request, api: DecisionApi): Promise<Response>
 
   const { lookup, store } = cachePolicy(req, model);
 
-  const context = contextDigest(body);
-  const keys = ids.map(id => decisionKey(model, context, byId[id]!));
+  const keyed = keyedByContent(body);
+  const context = contextDigest(keyed);
+  const keys = ids.map(id => decisionKey(model, context, (keyed.questions as Record<string, Question>)[id]!));
   const idOf = new Map<string, string>(); // cache key -> first question ID with it
   keys.forEach((k, i) => { if (!idOf.has(k)) idOf.set(k, ids[i]!); });
 
