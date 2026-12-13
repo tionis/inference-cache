@@ -1,0 +1,10 @@
+# Keep local state and development files out of the image.
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+node_modules
+test
+.git
+.github
