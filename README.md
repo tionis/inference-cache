@@ -1,10 +1,11 @@
 # inference-cache
 
-A caching proxy for model inference, with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
+A caching proxy for model inference, with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings and decision models (such as TypeSafe's Jev), and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
 
 ## Features
 
 - **Drop-in OpenAI replacement** — compatible with any client that calls `/v1/embeddings` (Obsidian, LangChain, llama-index, etc.)
+- **Decision models** — OpenRouter's Decisions API (`POST /api/alpha/decisions`) with each answer cached per question, so clients of that API only change their base URL and key
 - **Immich CLIP support** — proxy `POST /ml/predict` to your own immich-machine-learning runners for image and text CLIP embeddings
 - **Multi-runner pool** — configure multiple immich runners with `first-healthy` (immich default) or `round-robin` load balancing, backed by periodic `/ping` health checks
 - **Persistent embedding cache** — SHA-256 keyed per model+input (or model+image bytes), stored in SQLite; cache hits are free and instant
@@ -78,7 +79,7 @@ The full reference is served by the proxy itself at `/docs.md` (Markdown) and `/
 | `504` | `upstream_error` | `upstream_timeout` | OpenRouter did not answer within `OPENROUTER_TIMEOUT_MS` |
 | `500` | `server_error` | `null` | Bug in the proxy (logged server-side) |
 
-Network errors, 5xx and timeouts from OpenRouter are retried twice (after 250 ms and 1 s) before the client sees them. The admin API and `/ml/predict` use a plain `{"error": "message"}` body.
+Network errors, 5xx and timeouts from OpenRouter are retried twice (after 250 ms and 1 s) before the client sees them. The decision API uses OpenRouter's error format instead (see [Decision models](#decision-models-openrouter)). The admin API and `/ml/predict` use a plain `{"error": "message"}` body.
 
 ### Text embeddings (OpenRouter)
 
@@ -141,6 +142,45 @@ Clients can hash their inputs locally and ask the cache directly, e.g. to sync e
 A typical sync: hash every input, `check` in batches of 10,000, `lookup` the cached ones you don't have locally, and send the missing inputs to `/v1/embeddings`.
 
 **The cache is shared by all API keys.** Any key can read any cached vector by its key, and can find out whether a given text has been embedded by anyone. That is the point when every key belongs to you; don't hand keys to people who must not learn what the others embed.
+
+### Decision models (OpenRouter)
+
+```
+POST /api/alpha/decisions
+POST /alpha/decisions
+```
+
+The same API as OpenRouter's [Decisions API](https://openrouter.ai/docs/guides/community/jev), at the same path: a client of it points its base URL at the proxy (`https://<proxy>/api` for `https://openrouter.ai/api`) and uses a proxy key instead of an OpenRouter key. The request (`model`, `state`, `questions`, optional `assets`, `provider`, `session_id`, `trace`, `user`, and the `X-Session-Id` header) is forwarded as it is, and the reply has OpenRouter's shape:
+
+```json
+{
+  "model": "typesafe/jev-1.14",
+  "state": { "listing": { "title": "Cheap watches", "description": "…" } },
+  "questions": {
+    "spam": { "type": "noul", "instructions": "Is `listing` spam?" },
+    "category": { "type": "choice", "criteria": { "watches": "Watches", "other": "Anything else" } }
+  }
+}
+```
+
+How a request is served:
+
+1. **Each question is cached on its own.** Decision models answer the questions of a request independently, so an answer is keyed by the model, the request's context (`state`, `assets` and any field the proxy doesn't know, in case it changes the answer) and the question itself, not its ID. Renaming a question still hits the cache. `provider`, `session_id`, `trace` and `user` are forwarded but don't count.
+2. **Only missing questions go upstream**, in one call. A request with `assets` sends all its questions whenever any is missing, because OpenRouter rejects assets that no question in the request uses.
+3. **Concurrent requests share one call** for the same question, as for embeddings, and the [budget](#budget-enforcement) applies the same way.
+4. **What isn't cached:** refusals (`"type": "refusal"`) are served but not kept, and aliases starting with `~` (such as `~typesafe/jev-latest`) are passed through uncached, since they move to new models. A request with `Cache-Control: no-cache` asks again and caches the new answer; `no-store` asks again and leaves the cache as it was.
+
+Answers are validated before they are cached (a probability between 0 and 1, a choice and probabilities, a score, a box); question types the proxy doesn't know are passed through as given. A malformed answer fails the request with `502`, while the good answers of the same call are cached and its cost is recorded.
+
+Decision models don't promise the same answer twice: probabilities vary slightly from run to run. A cached answer is one such run, served again.
+
+**Response**: OpenRouter's, with `answers` under the request's question IDs. When the whole request was answered by one upstream call, `id`, `model`, `provider` and `usage` are OpenRouter's. Otherwise `id` is the proxy's own (`gen-dec-cache-…`, unknown to OpenRouter's generation lookup), `model` and `provider` are those that answered, and `usage` is what this request paid upstream (zero when everything was cached). `X-Cache-Hits` and `X-Cache-Misses` count questions.
+
+**Errors** use OpenRouter's format, with the HTTP status as `code`. `metadata` carries the `type` and code from the [table above](#errors) as `type` and `proxy_code`:
+
+```json
+{ "error": { "code": 429, "message": "OpenRouter rate limit: …", "metadata": { "type": "rate_limit_error", "proxy_code": "upstream_rate_limited" } } }
+```
 
 ### Immich CLIP predict (image + text)
 
@@ -252,7 +292,7 @@ Managed keys appear in the admin API with `"managed": 1` and are read-only: `PAT
 
 ## How caching works
 
-Each embedding is stored under the SHA-256 key described in [Cache API](#cache-api), so the same input always maps to the same entry, whichever client or device sends it. Cache hits cost nothing and never touch OpenRouter; misses are fetched, validated (one array of finite numbers per input, all the same length) and cached before the response is sent. Malformed upstream data is never cached.
+Decision answers are cached per question, as described in [Decision models](#decision-models-openrouter). Each embedding is stored under the SHA-256 key described in [Cache API](#cache-api), so the same input always maps to the same entry, whichever client or device sends it. Cache hits cost nothing and never touch OpenRouter; misses are fetched, validated (one array of finite numbers per input, all the same length) and cached before the response is sent. Malformed upstream data is never cached.
 
 Vectors are stored as little-endian float32, 4 bytes per dimension: a 4096-dimension vector takes 16 KB instead of about 85 KB as JSON text, and `base64` responses are those bytes as they are. Upstream vectors are float32 values to begin with, so nothing is lost; `float` responses print each value exactly, the same whether the vector was just fetched or came from the cache. Hit counts live in a separate table so that counting a hit doesn't rewrite the vector's row.
 
@@ -267,17 +307,18 @@ While a key's upstream call is in flight, its estimated cost (about four charact
 SQLite database with these tables:
 
 - **`api_keys`** — hashed key, name, enabled flag, optional USD budget, `managed` flag (declared in `MANAGED_KEYS_FILE`)
-- **`requests`** — one row per API call: input count, cache hits, upstream tokens, cost in USD
+- **`requests`** — one row per API call: its kind (`embeddings`, `clip` or `decisions`), input count (texts, images or questions), cache hits, upstream tokens, cost in USD
 - **`embeddings_cache`** — the actual cached vectors, as little-endian float32 BLOBs (JSON text before `user_version` 3; see [Converting the vector cache](#converting-the-vector-cache))
-- **`cache_hits`** — hit count and last use per cache entry (storing counts as a use), kept apart so counting a hit doesn't rewrite the vector's row; `CACHE_MAX_ENTRIES` evicts by last use
+- **`decisions_cache`** — one answer of a decision model per row, as JSON, with the dated model and provider that gave it
+- **`cache_hits`** — hit count and last use per cache entry of either cache table (storing counts as a use), kept apart so counting a hit doesn't rewrite the vector's row; `CACHE_MAX_ENTRIES` evicts by last use
 - **`usage_daily`** and **`cache_stats`** — running totals per key, model and day, and per cached model. SQLite triggers update them on every write; the dashboard and budget checks read them instead of scanning `requests` and `embeddings_cache`, so they stay instant as those grow
 
 ## Retention
 
-Two tables grow without bound: `requests` gets a row per API call, and `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input. Both limits are off by default:
+Three tables grow without bound: `requests` gets a row per API call, `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input, and `decisions_cache` an answer (a few hundred bytes) per distinct question. Both limits are off by default:
 
 - `REQUEST_RETENTION_DAYS` deletes old request rows. Nothing visible is lost: the dashboard, the per-key statistics and budgets read the daily totals in `usage_daily`, which are kept.
-- `CACHE_MAX_ENTRIES` caps the cache. Entries are evicted least recently used first; an entry counts as used when it is stored and whenever it is served. Evicted inputs are fetched and paid for again when next requested.
+- `CACHE_MAX_ENTRIES` caps the cache, vectors and answers together. Entries are evicted least recently used first; an entry counts as used when it is stored and whenever it is served. Evicted inputs are fetched and paid for again when next requested.
 
 Both run a few seconds after startup and then hourly, in small batches so requests keep being served, or at once via `POST /admin/maintenance`. Deleting rows leaves free pages inside the database file rather than shrinking it; the Cache page shows how much, and **Compact database** (`POST /admin/vacuum`) gives the space back. Compacting blocks every request while it runs (about 6 s for a 600 MB database) and needs free disk space about the size of the database.
 

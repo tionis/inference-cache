@@ -1,6 +1,6 @@
 import { upstreamConfigured } from "./upstream";
 import { runnerStatus } from "./runners";
-import { db } from "./db";
+import { db, CACHE_TABLES } from "./db";
 import { generateKey, hashKey } from "./auth";
 import { createHash, timingSafeEqual } from "crypto";
 import { databaseSize, maintenanceOptions, runMaintenance, vacuum } from "./maintenance";
@@ -245,12 +245,17 @@ export async function handleAdmin(req: Request, path: string): Promise<Response>
     // ?model=<id> deletes one model's entries (all dimension variants); no query flushes everything.
     const model = new URL(req.url).searchParams.get("model");
     const deleted = db.transaction(() => {
-      if (model === null) {
-        db.run("DELETE FROM cache_hits");
-        return deleteCount("DELETE FROM embeddings_cache");
+      let n = 0;
+      if (model === null) db.run("DELETE FROM cache_hits");
+      for (const table of CACHE_TABLES) {
+        if (model === null) {
+          n += deleteCount(`DELETE FROM ${table}`);
+        } else {
+          db.run(`DELETE FROM cache_hits WHERE cache_key IN (SELECT cache_key FROM ${table} WHERE model = ?)`, [model]);
+          n += deleteCount(`DELETE FROM ${table} WHERE model = ?`, [model]);
+        }
       }
-      db.run("DELETE FROM cache_hits WHERE cache_key IN (SELECT cache_key FROM embeddings_cache WHERE model = ?)", [model]);
-      return deleteCount("DELETE FROM embeddings_cache WHERE model = ?", [model]);
+      return n;
     })();
     return json({ deleted });
   }
@@ -267,7 +272,7 @@ export async function handleAdmin(req: Request, path: string): Promise<Response>
         const chunk = keys.slice(i, i + 500) as string[];
         const marks = chunk.map(() => "?").join(", ");
         db.run(`DELETE FROM cache_hits WHERE cache_key IN (${marks})`, chunk);
-        n += deleteCount(`DELETE FROM embeddings_cache WHERE cache_key IN (${marks})`, chunk);
+        for (const table of CACHE_TABLES) n += deleteCount(`DELETE FROM ${table} WHERE cache_key IN (${marks})`, chunk);
       }
       return n;
     })();

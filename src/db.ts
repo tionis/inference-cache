@@ -71,6 +71,23 @@ db.run(`
   )
 `);
 
+// One answer of a decision model (one question about one state), as the JSON the
+// model returned. Hits and last use are kept in cache_hits, as for vectors.
+db.run(`
+  CREATE TABLE IF NOT EXISTS decisions_cache (
+    cache_key  TEXT    PRIMARY KEY,
+    model      TEXT    NOT NULL,             -- the model requested
+    snapshot   TEXT,                         -- the dated model that answered
+    provider   TEXT,
+    answer     TEXT    NOT NULL,             -- the answer object, as JSON
+    tokens     INTEGER NOT NULL DEFAULT 0,   -- input tokens, the call's spread over its questions
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+  ) WITHOUT ROWID
+`);
+
+/** Every table of cached results; each keys its rows by a cache_key also used in cache_hits. */
+export const CACHE_TABLES = ["embeddings_cache", "decisions_cache"] as const;
+
 migrate(db);
 requireFloat32Vectors(db);
 
@@ -293,6 +310,39 @@ function migrateSummaries(target: Database) {
     CREATE TRIGGER IF NOT EXISTS cache_stats_hit_delete AFTER DELETE ON cache_hits BEGIN
       UPDATE cache_stats SET hits = hits - OLD.hit_count
       WHERE model = (SELECT model FROM embeddings_cache WHERE cache_key = OLD.cache_key);
+    END
+  `);
+  // The same totals for decision answers. Their hits live in cache_hits too; a key is
+  // in one cache table only, so at most one of each pair of hit triggers matches.
+  if (!exists("decisions_cache")) return;
+  target.run(`
+    CREATE TRIGGER IF NOT EXISTS decisions_stats_insert AFTER INSERT ON decisions_cache BEGIN
+      INSERT INTO cache_stats (model, kind, entries, tokens) VALUES (NEW.model, 'decisions', 1, NEW.tokens)
+      ON CONFLICT (model) DO UPDATE SET entries = entries + 1, tokens = tokens + excluded.tokens;
+    END
+  `);
+  target.run(`
+    CREATE TRIGGER IF NOT EXISTS decisions_stats_delete AFTER DELETE ON decisions_cache BEGIN
+      UPDATE cache_stats SET entries = entries - 1, tokens = tokens - OLD.tokens WHERE model = OLD.model;
+      DELETE FROM cache_stats WHERE model = OLD.model AND entries <= 0;
+    END
+  `);
+  target.run(`
+    CREATE TRIGGER IF NOT EXISTS decisions_stats_hit_insert AFTER INSERT ON cache_hits BEGIN
+      UPDATE cache_stats SET hits = hits + NEW.hit_count
+      WHERE model = (SELECT model FROM decisions_cache WHERE cache_key = NEW.cache_key);
+    END
+  `);
+  target.run(`
+    CREATE TRIGGER IF NOT EXISTS decisions_stats_hit_update AFTER UPDATE OF hit_count ON cache_hits BEGIN
+      UPDATE cache_stats SET hits = hits + NEW.hit_count - OLD.hit_count
+      WHERE model = (SELECT model FROM decisions_cache WHERE cache_key = NEW.cache_key);
+    END
+  `);
+  target.run(`
+    CREATE TRIGGER IF NOT EXISTS decisions_stats_hit_delete AFTER DELETE ON cache_hits BEGIN
+      UPDATE cache_stats SET hits = hits - OLD.hit_count
+      WHERE model = (SELECT model FROM decisions_cache WHERE cache_key = OLD.cache_key);
     END
   `);
 }

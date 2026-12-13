@@ -27,9 +27,10 @@ function section(text: string, from: string, to: string): string {
 
 export const DOCS_MD = `# inference-cache — API Reference
 
-A caching proxy for text and image embeddings. Text embeddings are forwarded to
-OpenRouter; image/text CLIP embeddings are forwarded to immich-machine-learning
-runners. Results are cached in SQLite so identical inputs never hit upstream twice.
+A caching proxy for model inference. Text embeddings and decision models are
+forwarded to OpenRouter; image/text CLIP embeddings are forwarded to
+immich-machine-learning runners. Results are cached in SQLite so identical inputs
+never hit upstream twice.
 
 ${section(readme, "## Environment variables", "## Data model")}
 `;
@@ -117,6 +118,28 @@ function buildOpenApiSpec(serverUrl: string) {
           properties: { error: { type: "string" } },
           required: ["error"],
         },
+        OpenRouterError: {
+          type: "object",
+          description: "OpenRouter-style error body used by the decision API",
+          properties: {
+            error: {
+              type: "object",
+              properties: {
+                code: { type: "integer", description: "The HTTP status" },
+                message: { type: "string" },
+                metadata: {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", description: "As in ApiError" },
+                    proxy_code: { type: ["string", "null"], description: "As ApiError's code" },
+                  },
+                },
+              },
+              required: ["code", "message"],
+            },
+          },
+          required: ["error"],
+        },
         ApiError: {
           type: "object",
           description: "OpenAI-style error body used by /v1/*",
@@ -147,6 +170,12 @@ function buildOpenApiSpec(serverUrl: string) {
       },
       "/api/v1/embeddings": {
         post: { ...embeddingsOperation(), summary: "Text embeddings (alternate path)" },
+      },
+      "/api/alpha/decisions": {
+        post: decisionsOperation(),
+      },
+      "/alpha/decisions": {
+        post: { ...decisionsOperation(), summary: "Decision models (alternate path)" },
       },
       "/ml/predict": {
         post: {
@@ -571,3 +600,73 @@ const KEY_FORMAT =
   "Keys are hex SHA-256 of: text embeddings — keyModel + '\\x00' + text, where keyModel is the canonical model ID, " +
   "or '<model>#dimensions=<n>' when dimensions was given; textual CLIP — modelName + '\\x00' + text; " +
   "visual CLIP — modelName + '\\x00image\\x00' + imageBytes.";
+
+function decisionsOperation() {
+  const error = { content: { "application/json": { schema: { $ref: "#/components/schemas/OpenRouterError" } } } };
+  return {
+    summary: "Decision models (OpenRouter Decisions API)",
+    description:
+      "OpenRouter's Decisions API (alpha), forwarded and cached per question: answers are keyed by the model, " +
+      "the state, assets and unknown fields, and the question (not its ID). Only missing questions are sent " +
+      "upstream (all of them when the request has assets). Refusals and ~aliases are not cached. " +
+      "Cache-Control: no-cache asks again; no-store also leaves the cache unchanged. Errors use OpenRouter's format.",
+    tags: ["Decisions"],
+    parameters: [
+      { name: "Cache-Control", in: "header", required: false, schema: { type: "string", enum: ["no-cache", "no-store"] } },
+      { name: "X-Session-Id", in: "header", required: false, schema: { type: "string" }, description: "Forwarded to OpenRouter" },
+    ],
+    requestBody: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["model", "state", "questions"],
+            properties: {
+              model: { type: "string", examples: ["typesafe/jev-1.14"] },
+              state: { description: "The content to evaluate: a string, object or array" },
+              questions: {
+                type: "object",
+                description: "Questions by ID. Each has a type (noul, choice, score, box, …) and optional instructions and criteria.",
+                additionalProperties: {
+                  type: "object", required: ["type"],
+                  properties: { type: { type: "string" }, instructions: {}, criteria: {} },
+                },
+              },
+              assets: { type: "object", description: "Images by name: {type: \"image\", format, data_base64}" },
+              provider: { type: "object", description: "OpenRouter provider preferences; forwarded, not part of the cache key" },
+              session_id: { type: "string" },
+              trace: { type: "object" },
+              user: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    responses: {
+      "200": {
+        description: "Answers by question ID. X-Cache-Hits and X-Cache-Misses count questions.",
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                id: { type: "string", description: "OpenRouter's when one upstream call answered the whole request; else gen-dec-cache-…" },
+                model: { type: "string", description: "The dated model that answered" },
+                provider: { type: ["string", "null"] },
+                answers: { type: "object", additionalProperties: { type: "object", required: ["type"] } },
+                usage: { type: "object", description: "What this request paid upstream: input_tokens, output_tokens, cost" },
+              },
+            },
+          },
+        },
+      },
+      "400": { description: "Malformed request, or OpenRouter rejected it", ...error },
+      "401": { description: "Missing or invalid API key", ...error },
+      "429": { description: "Budget exceeded (proxy_code budget_exceeded) or OpenRouter rate limit", ...error },
+      "502": { description: "OpenRouter failed or returned a malformed answer", ...error },
+      "503": { description: "No OpenRouter key, credits exhausted or credentials rejected", ...error },
+      "504": { description: "OpenRouter timed out", ...error },
+    },
+  };
+}

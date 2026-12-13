@@ -1,6 +1,6 @@
 // Housekeeping that keeps the database from growing without bound: pruning old
 // request rows, evicting least recently used cache entries, and compacting.
-import { db } from "./db";
+import { db, CACHE_TABLES } from "./db";
 
 function envInt(name: string): number {
   const n = parseInt(process.env[name] ?? "0");
@@ -11,7 +11,7 @@ function envInt(name: string): number {
 export const maintenanceOptions = {
   /** Delete `requests` rows older than this many days. usage_daily keeps their totals. */
   requestRetentionDays: envInt("REQUEST_RETENTION_DAYS"),
-  /** Keep at most this many cached vectors, evicting the least recently used. */
+  /** Keep at most this many cached results (vectors and answers), evicting the least recently used. */
   cacheMaxEntries: envInt("CACHE_MAX_ENTRIES"),
   /** Rows deleted per transaction; the event loop gets a turn between batches. */
   batch: 1000,
@@ -58,9 +58,11 @@ export async function evictCache(): Promise<number> {
       const marks = keys.map(() => "?").join(", ");
       // cache_hits first, so the cache_stats triggers still find the entry's model.
       db.run(`DELETE FROM cache_hits WHERE cache_key IN (${marks})`, keys);
-      return db.query<[number], string[]>(
-        `DELETE FROM embeddings_cache WHERE cache_key IN (${marks}) RETURNING 1`
-      ).values(...keys).length;
+      let n = 0;
+      for (const table of CACHE_TABLES) {
+        n += db.query<[number], string[]>(`DELETE FROM ${table} WHERE cache_key IN (${marks}) RETURNING 1`).values(...keys).length;
+      }
+      return n;
     })();
     total += evicted;
     if (evicted === 0) return total; // only entries without a last-use row are left

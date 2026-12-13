@@ -47,3 +47,23 @@ export function apiError(
 export function openaiInternalError(): Response {
   return apiError(500, "Internal server error", "server_error");
 }
+
+/**
+ * OpenRouter-style error bodies for the decision API, which OpenRouter's clients parse:
+ *   { "error": { "code": <HTTP status>, "message": string, "metadata": { "type", "proxy_code" } } }
+ * `type` and `proxy_code` carry what the OpenAI-style body has as `type` and `code`.
+ */
+export function openRouterError(
+  status: number, message: string, type: ErrorType = defaultType(status), code: string | null = null,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json(
+    { error: { code: status, message, metadata: { type, proxy_code: code } } },
+    { status, headers },
+  );
+}
+
+/** The guard() fallback for the decision API. */
+export function openRouterInternalError(): Response {
+  return openRouterError(500, "Internal server error", "server_error");
+}

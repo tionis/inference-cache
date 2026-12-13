@@ -91,21 +91,41 @@ export function getCachedMany(keys: string[]): Map<string, CachedEmbedding> {
       for (const r of rows) found.set(r.cache_key, { vector: fromBlob(r.embedding), tokens: r.tokens, model: r.model });
     }
 
-    const hitKeys = [...found.keys()];
-    for (let i = 0; i < hitKeys.length; i += CHUNK) {
-      const chunk = hitKeys.slice(i, i + CHUNK);
-      db.run(
-        `INSERT INTO cache_hits (cache_key, hit_count, last_hit)
-         VALUES ${chunk.map(() => "(?, ?, datetime('now'))").join(", ")}
-         ON CONFLICT(cache_key) DO UPDATE SET
-           hit_count = hit_count + excluded.hit_count,
-           last_hit  = excluded.last_hit`,
-        chunk.flatMap(k => [k, occurrences.get(k)!])
-      );
-    }
+    recordHits([...found.keys()].map(k => [k, occurrences.get(k)!]));
   })();
 
   return found;
+}
+
+/**
+ * Count hits on cached entries of any cache table and mark them used now: `hits`
+ * pairs each key with how many times it was served. Run it in the transaction
+ * that read the entries.
+ */
+export function recordHits(hits: [key: string, count: number][]): void {
+  for (let i = 0; i < hits.length; i += CHUNK) {
+    const chunk = hits.slice(i, i + CHUNK);
+    db.run(
+      `INSERT INTO cache_hits (cache_key, hit_count, last_hit)
+       VALUES ${chunk.map(() => "(?, ?, datetime('now'))").join(", ")}
+       ON CONFLICT(cache_key) DO UPDATE SET
+         hit_count = hit_count + excluded.hit_count,
+         last_hit  = excluded.last_hit`,
+      chunk.flat(),
+    );
+  }
+}
+
+/**
+ * Give a newly stored entry its cache_hits row (no hits yet), whose last_hit is the
+ * entry's last use: storing counts as a use, so CACHE_MAX_ENTRIES evicts entries
+ * nobody has used for longest, not the newest.
+ */
+export function markStored(key: string): void {
+  db.query(
+    `INSERT INTO cache_hits (cache_key, hit_count, last_hit) VALUES (?, 0, datetime('now'))
+     ON CONFLICT(cache_key) DO NOTHING`
+  ).run(key);
 }
 
 /** Single-key lookup returning the vector as plain numbers; records the hit. */
@@ -117,25 +137,16 @@ export function getCached(key: string): { embedding: number[]; tokens: number } 
 /** `kind` is "embeddings" unless given. */
 export type CacheEntry = { key: string; model: string; vector: Float32Array; tokens: number; kind?: string };
 
-/**
- * Insert many entries in one transaction; existing keys are left untouched.
- * Each new entry also gets its cache_hits row (no hits yet), whose last_hit is
- * the entry's last use: storing counts as a use, so CACHE_MAX_ENTRIES evicts
- * entries nobody has used for longest, not the newest.
- */
+/** Insert many entries in one transaction; existing keys are left untouched. Marks new ones stored. */
 export function putCachedMany(entries: CacheEntry[]): void {
   const insert = db.prepare(
     `INSERT INTO embeddings_cache (cache_key, model, kind, embedding, tokens)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(cache_key) DO NOTHING`
   );
-  const used = db.prepare(
-    `INSERT INTO cache_hits (cache_key, hit_count, last_hit) VALUES (?, 0, datetime('now'))
-     ON CONFLICT(cache_key) DO NOTHING`
-  );
   db.transaction(() => {
     for (const e of entries) {
-      if (insert.run(e.key, e.model, e.kind ?? "embeddings", toBlob(e.vector), e.tokens).changes > 0) used.run(e.key);
+      if (insert.run(e.key, e.model, e.kind ?? "embeddings", toBlob(e.vector), e.tokens).changes > 0) markStored(e.key);
     }
   })();
 }

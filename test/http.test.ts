@@ -58,7 +58,7 @@ describe("API reference", () => {
   test("/docs.md is built from the README and covers the current API", async () => {
     const { handleDocs } = await import("../src/docs");
     const text = await handleDocs().text();
-    for (const s of ["/v1/embeddings", "/v1/cache/check", "/v1/cache/lookup", "/ml/predict", "upstream_rate_limited", "dimensions", "MANAGED_KEYS_FILE"]) {
+    for (const s of ["/v1/embeddings", "/api/alpha/decisions", "no-store", "/v1/cache/check", "/v1/cache/lookup", "/ml/predict", "upstream_rate_limited", "dimensions", "MANAGED_KEYS_FILE"]) {
       expect(text).toContain(s);
     }
   });
@@ -66,7 +66,7 @@ describe("API reference", () => {
   test("/openapi.json lists every route", async () => {
     const { handleOpenApi } = await import("../src/docs");
     const spec = await handleOpenApi(new Request("http://x/openapi.json")).json() as { paths: Record<string, unknown> };
-    for (const p of ["/v1/embeddings", "/v1/cache/lookup", "/v1/cache/check", "/ml/predict", "/admin/cache/delete", "/health"]) {
+    for (const p of ["/v1/embeddings", "/api/alpha/decisions", "/alpha/decisions", "/v1/cache/lookup", "/v1/cache/check", "/ml/predict", "/admin/cache/delete", "/health"]) {
       expect(Object.keys(spec.paths)).toContain(p);
     }
   });

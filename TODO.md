@@ -52,3 +52,14 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] Constant-time admin key comparison; run the container as a non-root user
 - [x] Retention: `REQUEST_RETENTION_DAYS` prunes old `requests` rows (totals stay in `usage_daily`), `CACHE_MAX_ENTRIES` evicts least recently used vectors, Compact database runs `VACUUM`
 - [x] Store vectors as float32 BLOBs: about 5× smaller (5.5 GB → 1.3 GB at production scale) and base64 responses are the bytes as stored; converted offline with `convert-vectors.ts`. An earlier measurement (2048 × 1536 dims) suggested float responses would get 190× slower; Vulcan's real shape (32 × 4096 dims) costs 13 ms per batch, which is negligible
+
+## Decision models and the rename to inference-cache (2026-12-13)
+
+- [x] Rename the project to inference-cache (`emb_` key prefix kept; existing keys keep working)
+- [x] Sources in `src/`, request kinds in `src/kinds/`
+- [x] One request engine for every kind (single-flight, budget, chunked fetches, logging); CLIP gains single-flight
+- [x] `kind` column on requests, usage and cache stats; dashboard shows it and speaks of cached results
+- [x] OpenRouter Decisions API (`POST /api/alpha/decisions`), cached per question, OpenRouter's request, reply and error shapes
+- [ ] Check with a real call whether OpenRouter's `usage.cost` for decisions is USD (the docs disagree: "credits" vs USD); budgets assume USD
+- [ ] Find how questions refer to `assets`, so a request with assets can send only its missing questions
+- [ ] Maybe: OpenRouter's Extractions API (`POST /api/alpha/extractions`) as the next kind
