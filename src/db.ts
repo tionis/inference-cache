@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 import { join } from "path";
 import { VECTOR_FORMAT_VERSION } from "./convert-vectors";
 
-const DB_PATH = process.env.DB_PATH ?? join(import.meta.dir, "data.db");
+// The default is data.db in the project root, where it was before the sources moved to src/.
+const DB_PATH = process.env.DB_PATH ?? join(import.meta.dir, "..", "data.db");
 
 export const db = new Database(DB_PATH, { create: true });
 

@@ -65,7 +65,7 @@ export function convertVectors(target: Database, log: (msg: string) => void = ()
 }
 
 if (import.meta.main) {
-  const path = process.env.DB_PATH ?? new URL("./data.db", import.meta.url).pathname;
+  const path = process.env.DB_PATH ?? new URL("../data.db", import.meta.url).pathname; // the project root, as in db.ts
   const db = new Database(path);
   // Fails at once if anything else, such as a running server, has the database open.
   db.run("PRAGMA busy_timeout = 0");
