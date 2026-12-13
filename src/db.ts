@@ -45,6 +45,7 @@ db.run(`
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     key_id         INTEGER NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
     model          TEXT    NOT NULL,
+    kind           TEXT    NOT NULL DEFAULT 'embeddings', -- embeddings, clip, …
     input_count    INTEGER NOT NULL DEFAULT 1,  -- total inputs in the call
     cache_hits     INTEGER NOT NULL DEFAULT 0,  -- how many were served from cache
     upstream_count INTEGER NOT NULL DEFAULT 0,  -- how many went to OpenRouter
@@ -61,6 +62,7 @@ db.run(`
   CREATE TABLE IF NOT EXISTS embeddings_cache (
     cache_key  TEXT    PRIMARY KEY,
     model      TEXT    NOT NULL,
+    kind       TEXT    NOT NULL DEFAULT 'embeddings', -- embeddings or clip
     embedding  BLOB    NOT NULL,             -- little-endian float32 (JSON text before user_version 3)
     tokens     INTEGER NOT NULL DEFAULT 0,
     hit_count  INTEGER NOT NULL DEFAULT 0,   -- unused since cache_hits; kept so old DBs need no rewrite
@@ -124,8 +126,31 @@ export function migrate(target: Database) {
     })();
   }
 
+  migrateKind(target);
   migrateSummaries(target);
   migrateLastUse(target);
+}
+
+/**
+ * Which kind of request (embeddings, clip, …) a row is about. A model belongs to one
+ * kind, so it is a plain column, not part of any key. Rows from before it existed are
+ * filled in from the model name: immich passthroughs and immich model names (which,
+ * unlike OpenRouter IDs, have no slash) are clip, the rest embeddings. The legacy bare
+ * OpenAI names are the one slashless exception. Tables created later get the column
+ * in their definition.
+ */
+function migrateKind(target: Database) {
+  // Declared here, not at module level: migrate() runs while this module is still loading.
+  const LEGACY_KIND = `CASE WHEN model LIKE 'immich:%' OR (model NOT LIKE '%/%' AND model NOT LIKE 'text-embedding-%')
+    THEN 'clip' ELSE 'embeddings' END`;
+  target.transaction(() => {
+    for (const table of ["requests", "usage_daily", "embeddings_cache", "cache_stats"]) {
+      const cols = target.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+      if (cols.length === 0 || cols.some(c => c.name === "kind")) continue;
+      target.run(`ALTER TABLE ${table} ADD COLUMN kind TEXT NOT NULL DEFAULT 'embeddings'`);
+      target.run(`UPDATE ${table} SET kind = ${LEGACY_KIND} WHERE ${LEGACY_KIND} <> 'embeddings'`);
+    }
+  })();
 }
 
 /**
@@ -165,6 +190,7 @@ function migrateSummaries(target: Database) {
         CREATE TABLE usage_daily (
           key_id          INTEGER NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
           model           TEXT    NOT NULL,
+          kind            TEXT    NOT NULL DEFAULT 'embeddings',
           day             TEXT    NOT NULL,
           requests        INTEGER NOT NULL DEFAULT 0,
           inputs          INTEGER NOT NULL DEFAULT 0,
@@ -180,19 +206,22 @@ function migrateSummaries(target: Database) {
       target.run("CREATE INDEX idx_usage_daily_day ON usage_daily(day)");
       if (exists("requests")) {
         target.run(`
-          INSERT INTO usage_daily
-          SELECT key_id, model, date(created_at), COUNT(*), SUM(input_count), SUM(cache_hits),
+          INSERT INTO usage_daily (key_id, model, kind, day, requests, inputs, cache_hits, upstream_count,
+                                   upstream_tokens, cost_usd, first_request, last_request)
+          SELECT key_id, model, MAX(kind), date(created_at), COUNT(*), SUM(input_count), SUM(cache_hits),
                  SUM(upstream_count), SUM(upstream_tokens), SUM(cost_usd), MIN(created_at), MAX(created_at)
           FROM requests GROUP BY key_id, model, date(created_at)
         `);
       }
     })();
   }
+  // The trigger before kind existed was requests_usage_daily.
+  target.run("DROP TRIGGER IF EXISTS requests_usage_daily");
   if (exists("requests")) target.run(`
-    CREATE TRIGGER IF NOT EXISTS requests_usage_daily AFTER INSERT ON requests BEGIN
-      INSERT INTO usage_daily (key_id, model, day, requests, inputs, cache_hits, upstream_count,
+    CREATE TRIGGER IF NOT EXISTS requests_usage_daily_v2 AFTER INSERT ON requests BEGIN
+      INSERT INTO usage_daily (key_id, model, kind, day, requests, inputs, cache_hits, upstream_count,
                                upstream_tokens, cost_usd, first_request, last_request)
-      VALUES (NEW.key_id, NEW.model, date(NEW.created_at), 1, NEW.input_count, NEW.cache_hits,
+      VALUES (NEW.key_id, NEW.model, NEW.kind, date(NEW.created_at), 1, NEW.input_count, NEW.cache_hits,
               NEW.upstream_count, NEW.upstream_tokens, NEW.cost_usd, NEW.created_at, NEW.created_at)
       ON CONFLICT (key_id, model, day) DO UPDATE SET
         requests        = requests + 1,
@@ -210,6 +239,7 @@ function migrateSummaries(target: Database) {
       target.run(`
         CREATE TABLE cache_stats (
           model   TEXT    PRIMARY KEY,
+          kind    TEXT    NOT NULL DEFAULT 'embeddings',
           entries INTEGER NOT NULL DEFAULT 0,
           tokens  INTEGER NOT NULL DEFAULT 0,
           hits    INTEGER NOT NULL DEFAULT 0
@@ -217,8 +247,8 @@ function migrateSummaries(target: Database) {
       `);
       if (exists("embeddings_cache")) {
         target.run(`
-          INSERT INTO cache_stats (model, entries, tokens)
-          SELECT model, COUNT(*), SUM(tokens) FROM embeddings_cache GROUP BY model
+          INSERT INTO cache_stats (model, kind, entries, tokens)
+          SELECT model, MAX(kind), COUNT(*), SUM(tokens) FROM embeddings_cache GROUP BY model
         `);
         target.run(`
           UPDATE cache_stats SET hits = (
@@ -233,9 +263,11 @@ function migrateSummaries(target: Database) {
   // Hits are attributed to the entry's model; cache_hits rows must be deleted
   // before their embeddings_cache rows (as admin.ts does) to be subtracted.
   if (!exists("embeddings_cache") || !exists("cache_hits")) return;
+  // The insert trigger before kind existed was cache_stats_insert.
+  target.run("DROP TRIGGER IF EXISTS cache_stats_insert");
   target.run(`
-    CREATE TRIGGER IF NOT EXISTS cache_stats_insert AFTER INSERT ON embeddings_cache BEGIN
-      INSERT INTO cache_stats (model, entries, tokens) VALUES (NEW.model, 1, NEW.tokens)
+    CREATE TRIGGER IF NOT EXISTS cache_stats_insert_v2 AFTER INSERT ON embeddings_cache BEGIN
+      INSERT INTO cache_stats (model, kind, entries, tokens) VALUES (NEW.model, NEW.kind, 1, NEW.tokens)
       ON CONFLICT (model) DO UPDATE SET entries = entries + 1, tokens = tokens + excluded.tokens;
     END
   `);

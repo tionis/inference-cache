@@ -551,9 +551,10 @@ function keyActions(t, small) {
 function modelTable(models, { withRequests = false } = {}) {
   if (!models.length) return '<div class="panel empty">No requests yet</div>';
   return `<div class="panel table-wrap"><table>
-    <thead><tr><th>Model</th>${withRequests ? '<th class="num">Requests</th>' : ''}<th class="num">Inputs</th><th class="num">From the cache</th><th class="num">Fetched</th><th class="num">Cost</th></tr></thead>
+    <thead><tr><th>Model</th><th>Kind</th>${withRequests ? '<th class="num">Requests</th>' : ''}<th class="num">Inputs</th><th class="num">From the cache</th><th class="num">Fetched</th><th class="num">Cost</th></tr></thead>
     <tbody>${models.map(m => `<tr>
       <td><span class="id">${esc(m.model)}</span></td>
+      <td>${esc(m.kind)}</td>
       ${withRequests ? `<td class="num">${num(m.requests)}</td>` : ''}
       <td class="num">${num(m.total_inputs)}</td>
       <td class="num">${pct(m.cache_hits, m.total_inputs)}</td>
@@ -601,7 +602,7 @@ const pages = {
       <h1 class="sr-only">Overview</h1>
       <p class="lede">${lede}</p>
       <p class="lede-sub">${g.total_inputs
-        ? `All time: ${num(g.total_inputs)} inputs, ${pct(g.cache_hits, g.total_inputs)} from the cache, ${usd(g.total_cost_usd)} spent. ${num(c.total_entries)} vectors stored.`
+        ? `All time: ${num(g.total_inputs)} inputs, ${pct(g.cache_hits, g.total_inputs)} from the cache, ${usd(g.total_cost_usd)} spent. ${num(c.total_entries)} results cached.`
         : '<a href="#/keys">Create a key</a>, then see <a href="#/api">how to call the API</a>.'}</p>
       ${chartBlock(g.daily, 'Inputs per day')}
       <div class="grid-2">
@@ -683,13 +684,14 @@ const pages = {
     return `
       <div class="page-head"><h1>Cache</h1></div>
       <p class="lede">${c.total_entries
-        ? `<strong>${num(c.total_entries)}</strong> vectors stored for ${c.by_model.length} ${c.by_model.length === 1 ? 'model' : 'models'}, served <strong>${num(c.total_hits)}</strong> times without calling upstream.`
-        : 'The cache is empty. A vector is stored the first time any key requests it.'}</p>
-      <p class="lede-sub">The cache is shared by all keys: once one key has paid for a vector, every key gets it free.</p>
+        ? `<strong>${num(c.total_entries)}</strong> results cached for ${c.by_model.length} ${c.by_model.length === 1 ? 'model' : 'models'}, served <strong>${num(c.total_hits)}</strong> times without calling upstream.`
+        : 'The cache is empty. A result is stored the first time any key requests it.'}</p>
+      <p class="lede-sub">The cache is shared by all keys: once one key has paid for a result, every key gets it free.</p>
       ${c.by_model.length ? `<div class="panel table-wrap"><table>
-        <thead><tr><th>Model</th><th class="num">Vectors</th><th class="num">Tokens embedded</th><th class="num">Times served</th><th class="num">Served per vector</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Model</th><th>Kind</th><th class="num">Entries</th><th class="num">Tokens</th><th class="num">Times served</th><th class="num">Served per entry</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${c.by_model.map(m => `<tr>
           <td><span class="id">${esc(m.model)}</span></td>
+          <td>${esc(m.kind)}</td>
           <td class="num">${num(m.entries)}</td>
           <td class="num">${num(m.tokens)}</td>
           <td class="num">${num(m.hits)}</td>
@@ -824,7 +826,7 @@ function storageSection(d) {
     ? `Request rows older than ${num(d.request_retention_days)} days are deleted; the daily totals behind the charts stay.`
     : 'Request rows are kept forever. The charts only need the daily totals, so <code>REQUEST_RETENTION_DAYS</code> can delete old rows.';
   const limit = d.cache_max_entries
-    ? `The cache keeps at most ${num(d.cache_max_entries)} vectors and drops the ones used least recently.`
+    ? `The cache keeps at most ${num(d.cache_max_entries)} entries and drops the ones used least recently.`
     : 'The cache has no size limit; <code>CACHE_MAX_ENTRIES</code> sets one.';
   return `<section class="storage">
     <h2>Storage</h2>
@@ -930,7 +932,7 @@ document.addEventListener('click', async e => {
       case 'delete-key': {
         if (!await confirmDialog({
           title: `Delete ${key.name}?`,
-          body: 'Clients using this key stop working and its usage history is deleted. Cached vectors stay. This can\'t be undone.',
+          body: 'Clients using this key stop working and its usage history is deleted. Cached results stay. This can\'t be undone.',
           ok: 'Delete key',
         })) return;
         await api('DELETE', '/tokens/' + id);
@@ -941,12 +943,12 @@ document.addEventListener('click', async e => {
       case 'delete-model': {
         const model = b.dataset.model;
         if (!await confirmDialog({
-          title: `Delete cached vectors for ${model}?`,
-          body: 'Every vector stored for this model is deleted, and fetched and paid for again the next time it\'s requested.',
-          ok: 'Delete vectors',
+          title: `Delete cached results for ${model}?`,
+          body: 'Every result cached for this model is deleted, and fetched and paid for again the next time it\'s requested.',
+          ok: 'Delete results',
         })) return;
         const res = await api('DELETE', '/cache?model=' + encodeURIComponent(model));
-        toast(`Deleted ${num(res.deleted)} vectors`);
+        toast(`Deleted ${num(res.deleted)} results`);
         render({ quiet: true });
         break;
       }

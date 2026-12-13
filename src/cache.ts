@@ -114,7 +114,8 @@ export function getCached(key: string): { embedding: number[]; tokens: number } 
   return hit ? { embedding: Array.from(hit.vector), tokens: hit.tokens } : null;
 }
 
-export type CacheEntry = { key: string; model: string; vector: Float32Array; tokens: number };
+/** `kind` is "embeddings" unless given. */
+export type CacheEntry = { key: string; model: string; vector: Float32Array; tokens: number; kind?: string };
 
 /**
  * Insert many entries in one transaction; existing keys are left untouched.
@@ -124,8 +125,8 @@ export type CacheEntry = { key: string; model: string; vector: Float32Array; tok
  */
 export function putCachedMany(entries: CacheEntry[]): void {
   const insert = db.prepare(
-    `INSERT INTO embeddings_cache (cache_key, model, embedding, tokens)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO embeddings_cache (cache_key, model, kind, embedding, tokens)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(cache_key) DO NOTHING`
   );
   const used = db.prepare(
@@ -134,7 +135,7 @@ export function putCachedMany(entries: CacheEntry[]): void {
   );
   db.transaction(() => {
     for (const e of entries) {
-      if (insert.run(e.key, e.model, toBlob(e.vector), e.tokens).changes > 0) used.run(e.key);
+      if (insert.run(e.key, e.model, e.kind ?? "embeddings", toBlob(e.vector), e.tokens).changes > 0) used.run(e.key);
     }
   })();
 }

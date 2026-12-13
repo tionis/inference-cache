@@ -77,11 +77,12 @@ function getToken(id: number) {
   `).get(id)!;
 
   const byModel = db.query<{
-    model: string; requests: number; total_inputs: number;
+    model: string; kind: string; requests: number; total_inputs: number;
     cache_hits: number; upstream_count: number; cost_usd: number;
   }, [number]>(`
     SELECT
       model,
+      MAX(kind)                         AS kind,
       SUM(requests)                     AS requests,
       SUM(inputs)                       AS total_inputs,
       SUM(cache_hits)                   AS cache_hits,
@@ -151,8 +152,8 @@ function cacheStats() {
     FROM cache_stats
   `).get()!;
 
-  const byModel = db.query<{ model: string; entries: number; tokens: number; hits: number }, []>(`
-    SELECT model, entries, tokens, hits FROM cache_stats ORDER BY entries DESC
+  const byModel = db.query<{ model: string; kind: string; entries: number; tokens: number; hits: number }, []>(`
+    SELECT model, kind, entries, tokens, hits FROM cache_stats ORDER BY entries DESC
   `).all();
 
   return { ...totals, by_model: byModel };
@@ -191,11 +192,12 @@ function globalStats() {
   `).all();
 
   const byModel = db.query<{
-    model: string; total_inputs: number; cache_hits: number;
+    model: string; kind: string; total_inputs: number; cache_hits: number;
     upstream_count: number; cost_usd: number;
   }, []>(`
     SELECT
       model,
+      MAX(kind)                        AS kind,
       SUM(inputs)                      AS total_inputs,
       SUM(cache_hits)                  AS cache_hits,
       SUM(upstream_count)              AS upstream_count,

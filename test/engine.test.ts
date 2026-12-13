@@ -13,6 +13,7 @@ beforeEach(() => {
 });
 
 const base = {
+  kind: "test",
   model: "m",
   isFailure: (e: unknown) => e instanceof Failure,
   failure: (message: string) => new Failure(message),

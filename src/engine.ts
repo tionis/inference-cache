@@ -13,6 +13,7 @@ export type Batch<V> = {
   keyId: number;
   budgetUsd: number | null;
   /** Logged with the request. */
+  kind: string;
   model: string;
   /** One cache key per input; repeated inputs repeat their key. */
   keys: string[];
@@ -80,12 +81,12 @@ export async function runLimited<T>(items: T[], limit: number, task: (item: T) =
 
 /** Record one request; the usage_daily totals follow by trigger. */
 export function logRequest(
-  keyId: number, model: string, inputs: number, hits: number, fetched: number, tokens = 0, costUsd = 0,
+  keyId: number, kind: string, model: string, inputs: number, hits: number, fetched: number, tokens = 0, costUsd = 0,
 ): void {
   db.run(
-    `INSERT INTO requests (key_id, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [keyId, model, inputs, hits, fetched, tokens, costUsd],
+    `INSERT INTO requests (key_id, kind, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [keyId, kind, model, inputs, hits, fetched, tokens, costUsd],
   );
 }
 
@@ -185,7 +186,7 @@ export class Engine<V> {
       // request's fetch are hits; failed ones count as neither.
       const served = keys.filter(k => cached.has(k) || fetched.has(k) || shared.has(k)).length;
       try {
-        logRequest(batch.keyId, batch.model, keys.length, served - fetched.size, fetched.size, tokens, costUsd);
+        logRequest(batch.keyId, batch.kind, batch.model, keys.length, served - fetched.size, fetched.size, tokens, costUsd);
       } finally {
         // The actual cost is logged now (in the same tick), so the estimate can go.
         releaseBudget();

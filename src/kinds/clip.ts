@@ -137,7 +137,7 @@ export async function handleMlPredict(req: Request): Promise<Response> {
   if (!isClipOnly) {
     try {
       const reply = await callRunners(upstream, () => null);
-      logRequest(apiKey.id, `immich:${tasks.join("+") || "none"}`, 1, 0, 1);
+      logRequest(apiKey.id, "clip", `immich:${tasks.join("+") || "none"}`, 1, 0, 1);
       return new Response(JSON.stringify(reply.body), { status: reply.status, headers: JSON_HEADERS });
     } catch (e) {
       if (!(e instanceof RunnerError)) throw e;
@@ -172,6 +172,7 @@ export async function handleMlPredict(req: Request): Promise<Response> {
     outcome = await engine.run({
       keyId: apiKey.id,
       budgetUsd: null,
+      kind: "clip",
       model: modelName,
       keys: [key],
       cached: getCachedMany([key]),
@@ -183,7 +184,7 @@ export async function handleMlPredict(req: Request): Promise<Response> {
           return problem && `returned an unusable clip embedding: ${problem}`;
         });
         const vector = Float32Array.from(clipVector(reply.body) as number[]);
-        putCachedMany([{ key: k!, model: modelName, vector, tokens: 0 }]);
+        putCachedMany([{ key: k!, model: modelName, kind: "clip", vector, tokens: 0 }]);
         return { values: new Map([[k!, { vector, tokens: 0, reply }]]), tokens: 0, costUsd: 0 };
       },
     });

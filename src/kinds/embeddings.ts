@@ -100,6 +100,7 @@ export async function handleEmbeddings(req: Request): Promise<Response> {
     outcome = await engine.run({
       keyId: apiKey.id,
       budgetUsd: apiKey.budget_usd,
+      kind: "embeddings",
       model,
       keys,
       cached,

@@ -5,6 +5,10 @@ import { handleAdmin } from "../src/admin";
 import { getCachedMany, putCachedMany } from "../src/cache";
 import { checkBudget } from "../src/auth";
 import { resetDb } from "./setup";
+import { VECTOR_FORMAT_VERSION } from "../src/convert-vectors";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 
 const v = (values: number[]) => Float32Array.from(values);
 
@@ -114,8 +118,70 @@ describe("running totals", () => {
     expect(summaries(old).usage).toHaveLength(2);
 
     // ...and kept up to date afterwards.
-    old.run("INSERT INTO requests VALUES (4, 1, 'm', 1, 0, 1, 2, 0.1, '2026-01-02 10:00:00')");
+    old.run(`INSERT INTO requests (id, key_id, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd, created_at)
+             VALUES (4, 1, 'm', 1, 0, 1, 2, 0.1, '2026-01-02 10:00:00')`);
     old.run("INSERT INTO embeddings_cache (cache_key, model, embedding, tokens) VALUES ('w', 'c', '[4]', 2)");
     expect(summaries(old)).toEqual(recount(old));
+  });
+
+  test("kind is filled in from model names on an existing database, and carried by new rows", () => {
+    const old = new Database(":memory:");
+    old.run(`CREATE TABLE api_keys (id INTEGER PRIMARY KEY, key_hash TEXT, key_prefix TEXT, name TEXT,
+             enabled INTEGER DEFAULT 1, budget_usd REAL, created_at TEXT)`);
+    old.run(`CREATE TABLE requests (id INTEGER PRIMARY KEY, key_id INTEGER, model TEXT, input_count INTEGER,
+             cache_hits INTEGER, upstream_count INTEGER, upstream_tokens INTEGER, cost_usd REAL, created_at TEXT)`);
+    old.run(`CREATE TABLE embeddings_cache (cache_key TEXT PRIMARY KEY, model TEXT, embedding BLOB, tokens INTEGER,
+             hit_count INTEGER DEFAULT 0, created_at TEXT DEFAULT '2026-01-01', last_hit TEXT)`);
+    old.run("INSERT INTO api_keys (id, key_hash, key_prefix, name) VALUES (1, 'h', 'p', 'k')");
+    const models = ["openai/text-embedding-3-small", "text-embedding-3-small", "ViT-B-32__openai", "immich:facial-recognition"];
+    models.forEach((m, i) => old.run(
+      "INSERT INTO requests VALUES (?, 1, ?, 1, 0, 1, 0, 0, '2026-01-01 10:00:00')", [i + 1, m]));
+    old.run(`INSERT INTO embeddings_cache (cache_key, model, embedding, tokens) VALUES
+             ('a', 'openai/text-embedding-3-small', '[1]', 1), ('b', 'ViT-B-32__openai', '[2]', 0)`);
+
+    migrate(old);
+    migrate(old);
+    const kinds = (table: string) => Object.fromEntries(
+      old.query<{ model: string; kind: string }, []>(`SELECT model, kind FROM ${table}`).all().map(r => [r.model, r.kind]));
+    const expected = {
+      "openai/text-embedding-3-small": "embeddings", "text-embedding-3-small": "embeddings",
+      "ViT-B-32__openai": "clip", "immich:facial-recognition": "clip",
+    };
+    expect(kinds("requests")).toEqual(expected);
+    expect(kinds("usage_daily")).toEqual(expected);
+    expect(kinds("cache_stats")).toEqual({ "openai/text-embedding-3-small": "embeddings", "ViT-B-32__openai": "clip" });
+
+    old.run(`INSERT INTO requests (key_id, model, kind, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd, created_at)
+             VALUES (1, 'typesafe/jev-1.14', 'decisions', 1, 0, 1, 0, 0, '2026-01-02 10:00:00')`);
+    old.run("INSERT INTO embeddings_cache (cache_key, model, kind, embedding, tokens) VALUES ('c', 'other-clip', 'clip', '[3]', 0)");
+    expect(kinds("usage_daily")["typesafe/jev-1.14"]).toBe("decisions");
+    expect(kinds("cache_stats")["other-clip"]).toBe("clip");
+  });
+
+  test("an existing database is upgraded when the server opens it at startup", async () => {
+    // migrate() runs while db.ts is still loading, which in-process tests don't exercise.
+    const dir = mkdtempSync(join(tmpdir(), "kind-upgrade-"));
+    try {
+      const path = join(dir, "data.db");
+      const old = new Database(path);
+      old.run(`CREATE TABLE api_keys (id INTEGER PRIMARY KEY, key_hash TEXT, key_prefix TEXT, name TEXT,
+               enabled INTEGER DEFAULT 1, budget_usd REAL, created_at TEXT)`);
+      old.run("INSERT INTO api_keys (id, key_hash, key_prefix, name) VALUES (1, 'h', 'p', 'k')");
+      old.run(`CREATE TABLE requests (id INTEGER PRIMARY KEY, key_id INTEGER, model TEXT, input_count INTEGER,
+               cache_hits INTEGER, upstream_count INTEGER, upstream_tokens INTEGER, cost_usd REAL, created_at TEXT)`);
+      old.run("INSERT INTO requests VALUES (1, 1, 'ViT-B-32__openai', 1, 0, 1, 0, 0, '2026-01-01 10:00:00')");
+      old.run(`PRAGMA user_version = ${VECTOR_FORMAT_VERSION}`); // a current database, not one from v1
+      old.close();
+      const proc = Bun.spawn(["bun", "-e", `await import(${JSON.stringify(join(import.meta.dir, "..", "src", "db.ts"))})`], {
+        env: { ...process.env, DB_PATH: path }, stdout: "pipe", stderr: "pipe",
+      });
+      const stderr = await new Response(proc.stderr).text();
+      expect({ code: await proc.exited, stderr }).toEqual({ code: 0, stderr: "" });
+      const upgraded = new Database(path);
+      expect(upgraded.query("SELECT kind FROM usage_daily").get()).toEqual({ kind: "clip" });
+      upgraded.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
