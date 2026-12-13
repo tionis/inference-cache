@@ -64,3 +64,7 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] Pass OpenRouter's reply through whole (annotations and future fields); at most 256 questions per request
 - [ ] Find how questions refer to `assets`, so a request with assets can send only its missing questions
 - [ ] Maybe: OpenRouter's Extractions API (`POST /api/alpha/extractions`) as the next kind
+
+## Considered, not now
+
+- LLM gateway (OpenAI chat completions first, Anthropic Messages later, several backends, full logging). Set aside 2026-12-13: OpenRouter already gives one API over many providers, per-key spending limits and activity logs, and NetBird covers the network side. Caching, the reason this proxy exists, doesn't pay for chat, and the new work (streaming, cancellation, timeouts during generation, prompt storage) shares little with the rest. Revisit for a concrete gap: a backend OpenRouter doesn't offer (e.g. a local model) behind the same keys and budgets, logs OpenRouter doesn't give (full prompts kept locally), or one budget and dashboard across embeddings, decisions and LLMs. Then build only that gap, starting with a narrow non-streaming pass-through.
