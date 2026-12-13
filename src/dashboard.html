@@ -706,7 +706,7 @@ const pages = {
     return `
       <div class="prose">
         <div class="page-head"><h1>Using the API</h1></div>
-        <p>This server speaks the OpenAI embeddings API and OpenRouter's Decisions API. Point any OpenAI-compatible embeddings client at this base URL and use a key from the <a href="#/keys">Keys</a> page.</p>
+        <p>This server speaks the OpenAI embeddings API and OpenRouter's Decisions and Extractions APIs. Point any OpenAI-compatible embeddings client at this base URL and use a key from the <a href="#/keys">Keys</a> page.</p>
         <div class="copyline"><code id="base-url">${esc(base)}/v1</code><button class="small" data-action="copy" data-target="base-url">Copy</button></div>
         <h2>Create embeddings</h2>
         <pre><code>curl ${esc(base)}/v1/embeddings \\
@@ -717,7 +717,7 @@ const pages = {
         <h2>Check the cache before sending text</h2>
         <p>A cache key is the hex SHA-256 of the model ID, a zero byte and the text. Send up to 10,000 keys to <code>POST /v1/cache/check</code> to learn which are cached, fetch those vectors with <code>POST /v1/cache/lookup</code>, and embed only the rest.</p>
         <h2>Decision models</h2>
-        <p>Clients of OpenRouter's Decisions API (for models such as <code>typesafe/jev-1.14</code>) use <code>${esc(base)}/api</code> as their base URL instead of <code>https://openrouter.ai/api</code>, with a key from this server. Each question's answer is cached, so a repeat, or a known question about the same state, costs nothing.</p>
+        <p>Clients of OpenRouter's Decisions API (for models such as <code>typesafe/jev-1.14</code>) use <code>${esc(base)}/api</code> as their base URL instead of <code>https://openrouter.ai/api</code>, with a key from this server. Each question's answer is cached, so a repeat, or a known question about the same state, costs nothing. The Extractions API works the same way at <code>/api/alpha/extractions</code>, cached per request.</p>
         <pre><code>curl ${esc(base)}/api/alpha/decisions \\
   -H "Authorization: Bearer emb_your_key" \\
   -H "Content-Type: application/json" \\

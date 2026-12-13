@@ -27,8 +27,8 @@ function section(text: string, from: string, to: string): string {
 
 export const DOCS_MD = `# inference-cache — API Reference
 
-A caching proxy for model inference. Text embeddings and decision models are
-forwarded to OpenRouter; image/text CLIP embeddings are forwarded to
+A caching proxy for model inference. Text embeddings, decision and extraction
+models are forwarded to OpenRouter; image/text CLIP embeddings are forwarded to
 immich-machine-learning runners. Results are cached in SQLite so identical inputs
 never hit upstream twice.
 
@@ -120,7 +120,7 @@ function buildOpenApiSpec(serverUrl: string) {
         },
         OpenRouterError: {
           type: "object",
-          description: "OpenRouter-style error body used by the decision API",
+          description: "OpenRouter-style error body used by the decision and extraction APIs",
           properties: {
             error: {
               type: "object",
@@ -176,6 +176,12 @@ function buildOpenApiSpec(serverUrl: string) {
       },
       "/alpha/decisions": {
         post: { ...decisionsOperation(), summary: "Decision models (alternate path)" },
+      },
+      "/api/alpha/extractions": {
+        post: extractionsOperation(),
+      },
+      "/alpha/extractions": {
+        post: { ...extractionsOperation(), summary: "Extraction models (alternate path)" },
       },
       "/ml/predict": {
         post: {
@@ -665,6 +671,74 @@ function decisionsOperation() {
       "401": { description: "Missing or invalid API key", ...error },
       "429": { description: "Budget exceeded (proxy_code budget_exceeded) or OpenRouter rate limit", ...error },
       "502": { description: "OpenRouter failed or returned a malformed answer", ...error },
+      "503": { description: "No OpenRouter key, credits exhausted or credentials rejected", ...error },
+      "504": { description: "OpenRouter timed out", ...error },
+    },
+  };
+}
+
+function extractionsOperation() {
+  const error = { content: { "application/json": { schema: { $ref: "#/components/schemas/OpenRouterError" } } } };
+  return {
+    summary: "Extraction models (OpenRouter Extractions API)",
+    description:
+      "OpenRouter's Extractions API (alpha), forwarded as it came and cached per request: the whole reply is " +
+      "keyed by the model and the request without provider, session_id, trace and user. ~aliases are not " +
+      "cached; Cache-Control: no-cache asks again, no-store also leaves the cache unchanged. Errors use OpenRouter's format.",
+    tags: ["Extractions"],
+    parameters: [
+      { name: "Cache-Control", in: "header", required: false, schema: { type: "string", enum: ["no-cache", "no-store"] } },
+      { name: "X-Session-Id", in: "header", required: false, schema: { type: "string" }, description: "Forwarded to OpenRouter" },
+    ],
+    requestBody: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["model", "fields"],
+            properties: {
+              model: { type: "string", examples: ["cloudflare/clairic"] },
+              state: { type: "string", description: "The text to extract from; may be empty when assets are given" },
+              fields: {
+                type: "object",
+                description: "Fields by name. Each has a type (text, number, date, time, datetime, duration, list, estimate, forecast) and type-specific options.",
+                additionalProperties: { type: "object", required: ["type"], properties: { type: { type: "string" }, instructions: { type: "string" } } },
+              },
+              assets: { type: "object", description: "Images or documents by name: {type, format, data_base64}" },
+              reference_date: { type: "string", description: "YYYY-MM-DD; anchors dates written without a year" },
+              provider: { type: "object", description: "OpenRouter provider preferences; forwarded, not part of the cache key" },
+              session_id: { type: "string" },
+              trace: { type: "object" },
+              user: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    responses: {
+      "200": {
+        description: "One answer per field. X-Cache-Hits and X-Cache-Misses count the request.",
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                id: { type: "string", description: "OpenRouter's when fetched for this request; gen-ext-cache-… when cached" },
+                model: { type: "string" },
+                provider: { type: ["string", "null"] },
+                answers: { type: "object", additionalProperties: { type: "object", required: ["type"] } },
+                truncated: { type: "boolean" },
+                usage: { type: "object", description: "What this request paid upstream (zero when cached)" },
+              },
+            },
+          },
+        },
+      },
+      "400": { description: "Malformed request, or OpenRouter rejected it", ...error },
+      "401": { description: "Missing or invalid API key", ...error },
+      "429": { description: "Budget exceeded (proxy_code budget_exceeded) or OpenRouter rate limit", ...error },
+      "502": { description: "OpenRouter failed or its reply lacks a field's answer", ...error },
       "503": { description: "No OpenRouter key, credits exhausted or credentials rejected", ...error },
       "504": { description: "OpenRouter timed out", ...error },
     },

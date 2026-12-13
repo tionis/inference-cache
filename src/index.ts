@@ -2,6 +2,7 @@ import { handleEmbeddings } from "./kinds/embeddings";
 import { handleCacheLookup, handleCacheCheck } from "./cache-api";
 import { handleMlPredict } from "./kinds/clip";
 import { handleDecisions } from "./kinds/decisions";
+import { handleExtractions } from "./kinds/extractions";
 import { handleAdmin } from "./admin";
 import { handleDocs, handleOpenApi } from "./docs";
 import { strategy, runnerStatus } from "./runners";
@@ -53,9 +54,11 @@ const server = Bun.serve({
     "/v1/embeddings":     { POST: guard(handleEmbeddings, openaiInternalError), OPTIONS: preflight },
     "/api/v1/embeddings": { POST: guard(handleEmbeddings, openaiInternalError), OPTIONS: preflight },
 
-    // Decision models (via OpenRouter's Decisions API), at OpenRouter's paths
+    // Decision and extraction models (via OpenRouter's alpha APIs), at OpenRouter's paths
     "/alpha/decisions":     { POST: guard(handleDecisions, openRouterInternalError), OPTIONS: preflight },
     "/api/alpha/decisions": { POST: guard(handleDecisions, openRouterInternalError), OPTIONS: preflight },
+    "/alpha/extractions":     { POST: guard(handleExtractions, openRouterInternalError), OPTIONS: preflight },
+    "/api/alpha/extractions": { POST: guard(handleExtractions, openRouterInternalError), OPTIONS: preflight },
 
     // Cache hydration — query cached embeddings by pre-computed cache keys
     "/v1/cache/lookup":     { POST: guard(handleCacheLookup, openaiInternalError), OPTIONS: preflight },
@@ -112,6 +115,7 @@ console.log(`inference-cache running on port ${PORT}`);
 console.log(`Dashboard:  http://localhost:${PORT}/`);
 console.log(`Text API:   POST http://localhost:${PORT}/v1/embeddings`);
 console.log(`Decisions:  POST http://localhost:${PORT}/api/alpha/decisions`);
+console.log(`Extraction: POST http://localhost:${PORT}/api/alpha/extractions`);
 console.log(`ML predict: POST http://localhost:${PORT}/ml/predict`);
 
 const runners = runnerStatus();

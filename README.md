@@ -1,11 +1,12 @@
 # inference-cache
 
-A caching proxy for model inference, with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings and decision models (such as TypeSafe's Jev), and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
+A caching proxy for model inference, with SQLite caching, API key management, and a web dashboard. Sits in front of [OpenRouter](https://openrouter.ai) for text embeddings, decision models (such as TypeSafe's Jev) and extraction models, and [immich-machine-learning](https://immich.app) runners for image/CLIP embeddings. Cached results are served instantly with no upstream call.
 
 ## Features
 
 - **Drop-in OpenAI replacement** — compatible with any client that calls `/v1/embeddings` (Obsidian, LangChain, llama-index, etc.)
 - **Decision models** — OpenRouter's Decisions API (`POST /api/alpha/decisions`) with each answer cached per question, so clients of that API only change their base URL and key
+- **Extraction models** — OpenRouter's Extractions API (`POST /api/alpha/extractions`), cached per request
 - **Immich CLIP support** — proxy `POST /ml/predict` to your own immich-machine-learning runners for image and text CLIP embeddings
 - **Multi-runner pool** — configure multiple immich runners with `first-healthy` (immich default) or `round-robin` load balancing, backed by periodic `/ping` health checks
 - **Persistent embedding cache** — SHA-256 keyed per model+input (or model+image bytes), stored in SQLite; cache hits are free and instant
@@ -79,7 +80,7 @@ The full reference is served by the proxy itself at `/docs.md` (Markdown) and `/
 | `504` | `upstream_error` | `upstream_timeout` | OpenRouter did not answer within `OPENROUTER_TIMEOUT_MS` |
 | `500` | `server_error` | `null` | Bug in the proxy (logged server-side) |
 
-Network errors, 5xx and timeouts from OpenRouter are retried twice (after 250 ms and 1 s) before the client sees them. The decision API uses OpenRouter's error format instead (see [Decision models](#decision-models-openrouter)). The admin API and `/ml/predict` use a plain `{"error": "message"}` body.
+Network errors, 5xx and timeouts from OpenRouter are retried twice (after 250 ms and 1 s) before the client sees them. The decision and extraction APIs use OpenRouter's error format instead (see [Decision models](#decision-models-openrouter)). The admin API and `/ml/predict` use a plain `{"error": "message"}` body.
 
 ### Text embeddings (OpenRouter)
 
@@ -183,6 +184,27 @@ Decision models don't promise the same answer twice: probabilities vary slightly
 ```json
 { "error": { "code": 429, "message": "OpenRouter rate limit: …", "metadata": { "type": "rate_limit_error", "proxy_code": "upstream_rate_limited" } } }
 ```
+
+### Extraction models (OpenRouter)
+
+```
+POST /api/alpha/extractions
+POST /alpha/extractions
+```
+
+OpenRouter's [Extractions API](https://openrouter.ai/docs/guides/community/extractions), at the same path and with the same request, reply and error format as there, the way [decision models](#decision-models-openrouter) are served: a `state` text (and/or `assets`) and named `fields` to pull out of it (`text`, `number`, `date`, `list`, `estimate`, `forecast`, …), one answer per field.
+
+```json
+{
+  "model": "cloudflare/clairic",
+  "state": "Ada Lovelace, 36, wrote the first program.",
+  "fields": { "name": { "type": "text" }, "age": { "type": "number", "integer": true } }
+}
+```
+
+The whole reply is cached per request, keyed by the model and everything in the request except `provider`, `session_id`, `trace` and `user`. Fields aren't cached one by one, unlike decision questions: they aren't documented as independent, and some providers read them together. A reply that lacks an answer for a requested field fails with `502` and isn't cached. Aliases starting with `~` and `Cache-Control` work as for decisions.
+
+A reply fetched for the request is OpenRouter's as it came. One served from the cache has an id of the proxy's own (`gen-ext-cache-…`) and zero `usage`. `X-Cache-Hits` and `X-Cache-Misses` count the request (`1` or `0`), and it counts as one input in the statistics.
 
 ### Immich CLIP predict (image + text)
 
@@ -309,15 +331,15 @@ While a key's upstream call is in flight, its estimated cost (about four charact
 SQLite database with these tables:
 
 - **`api_keys`** — hashed key, name, enabled flag, optional USD budget, `managed` flag (declared in `MANAGED_KEYS_FILE`)
-- **`requests`** — one row per API call: its kind (`embeddings`, `clip` or `decisions`), input count (texts, images or questions), cache hits, upstream tokens, cost in USD
+- **`requests`** — one row per API call: its kind (`embeddings`, `clip`, `decisions` or `extractions`), input count (texts, images, questions, or 1 for an extraction), cache hits, upstream tokens, cost in USD
 - **`embeddings_cache`** — the actual cached vectors, as little-endian float32 BLOBs (JSON text before `user_version` 3; see [Converting the vector cache](#converting-the-vector-cache))
-- **`results_cache`** — cached JSON results, one answer of a decision model per row, with the dated model and provider that gave it
+- **`results_cache`** — cached JSON results, an answer of a decision model or an extraction reply per row, with the dated model and provider that gave it
 - **`cache_hits`** — hit count and last use per cache entry of either cache table (storing counts as a use), kept apart so counting a hit doesn't rewrite the vector's row; `CACHE_MAX_ENTRIES` evicts by last use
 - **`usage_daily`** and **`cache_stats`** — running totals per key, model and day, and per cached model. SQLite triggers update them on every write; the dashboard and budget checks read them instead of scanning `requests` and `embeddings_cache`, so they stay instant as those grow
 
 ## Retention
 
-Three tables grow without bound: `requests` gets a row per API call, `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input, and `results_cache` an answer (a few hundred bytes) per distinct question. Both limits are off by default:
+Three tables grow without bound: `requests` gets a row per API call, `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input, and `results_cache` an answer (a few hundred bytes) per distinct question or extraction request. Both limits are off by default:
 
 - `REQUEST_RETENTION_DAYS` deletes old request rows. Nothing visible is lost: the dashboard, the per-key statistics and budgets read the daily totals in `usage_daily`, which are kept.
 - `CACHE_MAX_ENTRIES` caps the cache, vectors and answers together. Entries are evicted least recently used first; an entry counts as used when it is stored and whenever it is served. Evicted inputs are fetched and paid for again when next requested.

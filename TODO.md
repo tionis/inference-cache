@@ -63,7 +63,8 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] Check with a real call whether OpenRouter's `usage.cost` for decisions is USD: it is (281 input tokens × $0.042/M = $0.0000118 reported, 2026-12-13), so budgets are right
 - [x] Pass OpenRouter's reply through whole (annotations and future fields); at most 256 questions per request
 - [x] Requests with `assets` send only their missing questions: a reference is an asset's key in a string of `state`, `instructions` or `criteria`, and a partial request carries the assets those refer to
-- [ ] Maybe: OpenRouter's Extractions API (`POST /api/alpha/extractions`) as the next kind
+- [x] OpenRouter's Extractions API (`POST /api/alpha/extractions`), cached per request (fields aren't documented as independent)
+- [ ] Check with a real call that an extraction's `usage.cost` is USD, as it is for decisions (the reference doesn't say)
 
 ## Considered, not now
 
