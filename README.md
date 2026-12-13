@@ -165,6 +165,8 @@ The same API as OpenRouter's [Decisions API](https://openrouter.ai/docs/guides/c
 
 How a request is served:
 
+Up to 256 questions per request (the proxy's limit, since missing questions go upstream in one call).
+
 1. **Each question is cached on its own.** Decision models answer the questions of a request independently, so an answer is keyed by the model, the request's context (`state`, `assets` and any field the proxy doesn't know, in case it changes the answer) and the question itself, not its ID. Renaming a question still hits the cache. `provider`, `session_id`, `trace` and `user` are forwarded but don't count.
 2. **Only missing questions go upstream**, in one call. A request with `assets` sends all its questions whenever any is missing, because OpenRouter rejects assets that no question in the request uses.
 3. **Concurrent requests share one call** for the same question, as for embeddings, and the [budget](#budget-enforcement) applies the same way.
@@ -174,7 +176,7 @@ Answers are validated before they are cached (a probability between 0 and 1, a c
 
 Decision models don't promise the same answer twice: probabilities vary slightly from run to run. A cached answer is one such run, served again.
 
-**Response**: OpenRouter's, with `answers` under the request's question IDs. When the whole request was answered by one upstream call, `id`, `model`, `provider` and `usage` are OpenRouter's. Otherwise `id` is the proxy's own (`gen-dec-cache-…`, unknown to OpenRouter's generation lookup), `model` and `provider` are those that answered, and `usage` is what this request paid upstream (zero when everything was cached). `X-Cache-Hits` and `X-Cache-Misses` count questions.
+**Response**: OpenRouter's reply as it came, fields the proxy doesn't know included, with `answers` under the request's question IDs. When the whole request was answered by one upstream call, `id`, `model`, `provider` and `usage` are OpenRouter's. Otherwise `id` is the proxy's own (`gen-dec-cache-…`, unknown to OpenRouter's generation lookup), `model` and `provider` are those that answered, and `usage` is what this request paid upstream (zero when everything was cached). `X-Cache-Hits` and `X-Cache-Misses` count questions.
 
 **Errors** use OpenRouter's format, with the HTTP status as `code`. `metadata` carries the `type` and code from the [table above](#errors) as `type` and `proxy_code`:
 

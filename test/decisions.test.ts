@@ -91,6 +91,16 @@ describe("POST /api/alpha/decisions", () => {
     expect(logged()).toEqual([{ kind: "decisions", model: "typesafe/jev-1.14", input_count: 2, cache_hits: 0, upstream_count: 2, upstream_tokens: 200, cost_usd: 0.002 }]);
   });
 
+  test("passes fields of OpenRouter's reply it doesn't know through", async () => {
+    reply = body => defaultReply(body).json().then((j: any) => Response.json({
+      ...j, annotations: [{ type: "url_citation", url: "https://example.com" }], future: 1,
+    })) as any;
+    const body = await (await decide(insertKey(), base)).json() as any;
+    expect(body.annotations).toEqual([{ type: "url_citation", url: "https://example.com" }]);
+    expect(body.future).toBe(1);
+    expect(body.id).toBe("gen-dec-1-abc");
+  });
+
   test("serves a repeat from the cache, without an upstream call or cost", async () => {
     const key = insertKey();
     await decide(key, base);
@@ -225,6 +235,7 @@ describe("POST /api/alpha/decisions", () => {
       [{ model: "m", questions }, "state is required"],
       [{ model: "m", state: "x", questions: {} }, "questions must be"],
       [{ model: "m", state: "x", questions: { q: { criteria: {} } } }, 'question "q" must be'],
+      [{ model: "m", state: "x", questions: Object.fromEntries(Array.from({ length: 257 }, (_, i) => [`q${i}`, { type: "noul" }])) }, "at most 256"],
     ];
     for (const [body, message] of cases) {
       const res = await decide(key, body);

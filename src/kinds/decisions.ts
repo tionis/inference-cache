@@ -12,6 +12,12 @@ import { postOpenRouter, upstreamConfigured, UpstreamError } from "../upstream";
 import { JSON_HEADERS, recordHits, markStored } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 
+/**
+ * Questions per request. The proxy's own limit: all missing questions go upstream in
+ * one call, and OpenRouter documents none.
+ */
+export const MAX_QUESTIONS = 256;
+
 /** Request fields that steer routing or tracing but not the answer: forwarded, not keyed. */
 const ROUTING_FIELDS = new Set(["provider", "session_id", "trace", "user"]);
 
@@ -120,8 +126,8 @@ function storeAnswers(model: string, entries: [string, Cached][]): void {
   })();
 }
 
-/** What this request's own upstream call returned, for the response's top-level fields. */
-type UpstreamCall = { id: unknown; model: unknown; provider: unknown; usage: unknown; questions: number };
+/** The reply to this request's own upstream call, the base of the response. */
+type UpstreamCall = { reply: Record<string, unknown> };
 
 export async function handleDecisions(req: Request): Promise<Response> {
   const rawKey = extractBearer(req);
@@ -143,6 +149,9 @@ export async function handleDecisions(req: Request): Promise<Response> {
   const questions = body.questions;
   if (!isObject(questions) || Object.keys(questions).length === 0) {
     return openRouterError(400, "questions must be an object of questions by ID");
+  }
+  if (Object.keys(questions).length > MAX_QUESTIONS) {
+    return openRouterError(400, `questions must hold at most ${MAX_QUESTIONS} questions — split larger requests`);
   }
   for (const [id, q] of Object.entries(questions)) {
     if (!isObject(q) || typeof q.type !== "string") {
@@ -195,7 +204,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
         const usage = isObject(reply?.usage) ? reply.usage : {};
         const inputTokens = finite(usage.input_tokens) ? usage.input_tokens as number : 0;
         const costUsd = finite(usage.cost) ? usage.cost as number : headerCost;
-        call = { id: reply?.id, model: reply?.model, provider: reply?.provider, usage: reply?.usage, questions: sent.length };
+        call = { reply };
 
         const tokensEach = Math.ceil(inputTokens / sent.length);
         const snapshot = typeof reply?.model === "string" ? reply.model : null;
@@ -234,17 +243,19 @@ export async function handleDecisions(req: Request): Promise<Response> {
   }
 
   const answers = Object.fromEntries(ids.map((id, i) => [id, outcome.values.get(keys[i]!)!.answer]));
-  const made = call as UpstreamCall | null;
+  const reply = (call as UpstreamCall | null)?.reply;
   const first = outcome.values.get(keys[0]!)!;
-  // The upstream reply's id, model and usage when it answered the whole request;
-  // otherwise an id of our own, and usage for what this request actually paid.
-  const whole = made !== null && outcome.fetched === new Set(keys).size;
+  // OpenRouter's reply as it came (fields this proxy doesn't know included), with the
+  // answers under the request's own question IDs. When it didn't answer the whole
+  // request, the id is our own and usage is what this request paid upstream.
+  const whole = reply !== undefined && outcome.fetched === new Set(keys).size;
   const response = {
-    id: whole ? made.id : `gen-dec-cache-${Math.floor(Date.now() / 1000)}-${crypto.randomUUID().slice(0, 8)}`,
-    model: made?.model ?? first.snapshot ?? model,
-    provider: made?.provider ?? first.provider ?? null,
+    ...reply,
+    id: whole ? reply.id : `gen-dec-cache-${Math.floor(Date.now() / 1000)}-${crypto.randomUUID().slice(0, 8)}`,
+    model: reply?.model ?? first.snapshot ?? model,
+    provider: reply?.provider ?? first.provider ?? null,
     answers,
-    usage: made?.usage ?? { input_tokens: 0, output_tokens: 0, cost: 0 },
+    usage: reply?.usage ?? { input_tokens: 0, output_tokens: 0, cost: 0 },
   };
   return new Response(JSON.stringify(response), {
     headers: {
