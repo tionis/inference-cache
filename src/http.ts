@@ -3,7 +3,7 @@
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, Cache-Control, X-Session-Id",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Content-Encoding, Cache-Control, X-Session-Id",
   "Access-Control-Expose-Headers": "Retry-After, X-Cache-Hits, X-Cache-Misses",
 };
 

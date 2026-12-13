@@ -185,6 +185,19 @@ Decision models don't promise the same answer twice: probabilities vary slightly
 { "error": { "code": 429, "message": "OpenRouter rate limit: …", "metadata": { "type": "rate_limit_error", "proxy_code": "upstream_rate_limited" } } }
 ```
 
+#### TypeSafe's SDK (System One API)
+
+```
+POST /api/v1/systemone
+POST /v1/systemone
+```
+
+TypeSafe's SDKs (`@typesafe-ai/sdk`, `typesafe-sdk`) call `POST /v1/systemone` under their base URL, which OpenRouter also serves. Point the SDK's `baseURL` / `base_url` (or `TYPESAFE_BASE_URL`) at `https://<proxy>/api` with a proxy key as the API key. The questions and answers are those of the Decisions API, served and cached the same way and in the same cache, and the request goes to OpenRouter's System One path. It accepts TypeSafe's bare model IDs: `jev-1.14` is cached as `typesafe/jev-1.14`, and `jev-latest` maps to the alias `~typesafe/jev-latest`, so it isn't cached; name a version to get caching.
+
+The SDK compresses bodies of 1 KiB or more with zstd. The proxy accepts `Content-Encoding` `zstd`, `gzip`, `deflate` and `br` on all of its OpenRouter-style routes. The SDK's multipart form, which it uses for image assets, is refused with `415`; send images as base64 `assets` in JSON instead. The SDK's `models.list()` expects TypeSafe's model list and doesn't work against OpenRouter or the proxy.
+
+Checked with `@typesafe-ai/sdk` 0.7.0 under Node. Under Bun that SDK version fails to read any response (`Body already used`), whatever the server, so run it on Node.
+
 ### Extraction models (OpenRouter)
 
 ```

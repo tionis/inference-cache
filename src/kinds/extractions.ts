@@ -11,6 +11,7 @@ import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
   isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
+  readJsonBody,
   type CachedResult,
 } from "../results-cache";
 
@@ -41,13 +42,10 @@ export async function handleExtractions(req: Request): Promise<Response> {
   const apiKey = lookupApiKey(rawKey);
   if (!apiKey) return openRouterError(401, "Invalid or disabled API key");
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json() as Record<string, unknown>;
-  } catch {
-    return openRouterError(400, "Invalid JSON body");
-  }
-  if (!isObject(body)) return openRouterError(400, "The body must be a JSON object");
+  const read = await readJsonBody(req);
+  if ("error" in read) return openRouterError(read.status, read.error);
+  if (!isObject(read.body)) return openRouterError(400, "The body must be a JSON object");
+  const body = read.body;
 
   const model = body.model;
   if (typeof model !== "string" || !model || model.includes("\x00")) return openRouterError(400, "model is required");

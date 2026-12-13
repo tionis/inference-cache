@@ -717,7 +717,7 @@ const pages = {
         <h2>Check the cache before sending text</h2>
         <p>A cache key is the hex SHA-256 of the model ID, a zero byte and the text. Send up to 10,000 keys to <code>POST /v1/cache/check</code> to learn which are cached, fetch those vectors with <code>POST /v1/cache/lookup</code>, and embed only the rest.</p>
         <h2>Decision models</h2>
-        <p>Clients of OpenRouter's Decisions API (for models such as <code>typesafe/jev-1.14</code>) use <code>${esc(base)}/api</code> as their base URL instead of <code>https://openrouter.ai/api</code>, with a key from this server. Each question's answer is cached, so a repeat, or a known question about the same state, costs nothing. The Extractions API works the same way at <code>/api/alpha/extractions</code>, cached per request.</p>
+        <p>Clients of OpenRouter's Decisions API (for models such as <code>typesafe/jev-1.14</code>) use <code>${esc(base)}/api</code> as their base URL instead of <code>https://openrouter.ai/api</code>, with a key from this server. Each question's answer is cached, so a repeat, or a known question about the same state, costs nothing. The Extractions API works the same way at <code>/api/alpha/extractions</code>, cached per request. TypeSafe's SDK works with <code>${esc(base)}/api</code> as its base URL too; name a model version such as <code>jev-1.14</code>, since <code>jev-latest</code> isn't cached.</p>
         <pre><code>curl ${esc(base)}/api/alpha/decisions \\
   -H "Authorization: Bearer emb_your_key" \\
   -H "Content-Type: application/json" \\

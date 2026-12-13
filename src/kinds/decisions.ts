@@ -11,6 +11,7 @@ import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
   isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
+  readJsonBody,
   type CachedResult,
 } from "../results-cache";
 
@@ -94,22 +95,49 @@ export function referencedAssets(assets: Record<string, unknown>, state: unknown
 /** The reply to this request's own upstream call, the base of the response. */
 type UpstreamCall = { reply: Record<string, unknown> };
 
-export async function handleDecisions(req: Request): Promise<Response> {
+/** One of the two APIs decision models are served under. */
+type DecisionApi = {
+  /** OpenRouter's path for it. */
+  path: string;
+  /** The model ID cache keys, statistics and stored entries use. */
+  canonicalModel: (model: string) => string;
+};
+
+/** OpenRouter's Decisions API, POST /api/alpha/decisions. */
+export function handleDecisions(req: Request): Promise<Response> {
+  return serveDecisions(req, { path: "/alpha/decisions", canonicalModel: m => m });
+}
+
+/**
+ * TypeSafe's System One API as OpenRouter serves it, POST /api/v1/systemone: the shape
+ * TypeSafe's SDK speaks, with the same questions and answers. It takes TypeSafe's bare
+ * model IDs, which OpenRouter maps onto its namespace (jev-1.14 → typesafe/jev-1.14,
+ * jev-latest → ~typesafe/jev-latest); the cache does the same, so both APIs share it.
+ */
+export function handleSystemOne(req: Request): Promise<Response> {
+  return serveDecisions(req, { path: "/v1/systemone", canonicalModel: systemOneModel });
+}
+
+export function systemOneModel(model: string): string {
+  if (model.includes("/")) return model;
+  return model.endsWith("-latest") ? `~typesafe/${model}` : `typesafe/${model}`;
+}
+
+async function serveDecisions(req: Request, api: DecisionApi): Promise<Response> {
   const rawKey = extractBearer(req);
   if (!rawKey) return openRouterError(401, "Missing Authorization header");
   const apiKey = lookupApiKey(rawKey);
   if (!apiKey) return openRouterError(401, "Invalid or disabled API key");
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json() as Record<string, unknown>;
-  } catch {
-    return openRouterError(400, "Invalid JSON body");
-  }
-  if (!isObject(body)) return openRouterError(400, "The body must be a JSON object");
+  const read = await readJsonBody(req);
+  if ("error" in read) return openRouterError(read.status, read.error);
+  if (!isObject(read.body)) return openRouterError(400, "The body must be a JSON object");
+  const body = read.body;
 
-  const model = body.model;
-  if (typeof model !== "string" || !model || model.includes("\x00")) return openRouterError(400, "model is required");
+  const requested = body.model;
+  if (typeof requested !== "string" || !requested || requested.includes("\x00")) return openRouterError(400, "model is required");
+  // Upstream gets the model as sent; the cache and statistics use OpenRouter's ID.
+  const model = api.canonicalModel(requested);
   if (body.state === undefined) return openRouterError(400, "state is required");
   const questions = body.questions;
   if (!isObject(questions) || Object.keys(questions).length === 0) {
@@ -165,7 +193,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
           if (Object.keys(used).length > 0) payload.assets = used;
           else delete payload.assets;
         }
-        const { body: reply, headerCost } = await postOpenRouter("/alpha/decisions", payload, r => isObject(r?.answers), forward);
+        const { body: reply, headerCost } = await postOpenRouter(api.path, payload, r => isObject(r?.answers), forward);
         const usage = isObject(reply?.usage) ? reply.usage : {};
         const inputTokens = finite(usage.input_tokens) ? usage.input_tokens as number : 0;
         const costUsd = finite(usage.cost) ? usage.cost as number : headerCost;

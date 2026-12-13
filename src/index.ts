@@ -1,7 +1,7 @@
 import { handleEmbeddings } from "./kinds/embeddings";
 import { handleCacheLookup, handleCacheCheck } from "./cache-api";
 import { handleMlPredict } from "./kinds/clip";
-import { handleDecisions } from "./kinds/decisions";
+import { handleDecisions, handleSystemOne } from "./kinds/decisions";
 import { handleExtractions } from "./kinds/extractions";
 import { handleAdmin } from "./admin";
 import { handleDocs, handleOpenApi } from "./docs";
@@ -57,6 +57,9 @@ const server = Bun.serve({
     // Decision and extraction models (via OpenRouter's alpha APIs), at OpenRouter's paths
     "/alpha/decisions":     { POST: guard(handleDecisions, openRouterInternalError), OPTIONS: preflight },
     "/api/alpha/decisions": { POST: guard(handleDecisions, openRouterInternalError), OPTIONS: preflight },
+    // TypeSafe's System One API (the TypeSafe SDK's shape), as OpenRouter serves it
+    "/v1/systemone":     { POST: guard(handleSystemOne, openRouterInternalError), OPTIONS: preflight },
+    "/api/v1/systemone": { POST: guard(handleSystemOne, openRouterInternalError), OPTIONS: preflight },
     "/alpha/extractions":     { POST: guard(handleExtractions, openRouterInternalError), OPTIONS: preflight },
     "/api/alpha/extractions": { POST: guard(handleExtractions, openRouterInternalError), OPTIONS: preflight },
 
@@ -114,7 +117,7 @@ function modelsResponse() {
 console.log(`inference-cache running on port ${PORT}`);
 console.log(`Dashboard:  http://localhost:${PORT}/`);
 console.log(`Text API:   POST http://localhost:${PORT}/v1/embeddings`);
-console.log(`Decisions:  POST http://localhost:${PORT}/api/alpha/decisions`);
+console.log(`Decisions:  POST http://localhost:${PORT}/api/alpha/decisions (TypeSafe SDK: /api/v1/systemone)`);
 console.log(`Extraction: POST http://localhost:${PORT}/api/alpha/extractions`);
 console.log(`ML predict: POST http://localhost:${PORT}/ml/predict`);
 

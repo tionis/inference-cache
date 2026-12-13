@@ -1,6 +1,7 @@
 // Cached JSON results of OpenRouter's alpha APIs (decisions, extractions): storage
 // in results_cache, and the helpers their cache keys are built from.
 import { createHash } from "crypto";
+import { inflateSync, brotliDecompressSync } from "zlib";
 import { db } from "./db";
 import { recordHits, markStored } from "./cache";
 
@@ -91,6 +92,32 @@ export function storeResults<T>(
  */
 export function assetTokens(assets: unknown): number {
   return isObject(assets) ? Object.keys(assets).length * 1000 : 0;
+}
+
+/**
+ * A request's JSON body, decompressed if it came with Content-Encoding (TypeSafe's SDK
+ * sends bodies of 1 KiB or more as zstd). An error message for the client otherwise.
+ */
+export async function readJsonBody(req: Request): Promise<{ body: unknown } | { error: string; status: number }> {
+  if ((req.headers.get("content-type") ?? "").startsWith("multipart/")) {
+    return { status: 415, error: "multipart bodies are not supported; send JSON, with images as base64 in assets" };
+  }
+  const encoding = (req.headers.get("content-encoding") ?? "identity").trim().toLowerCase();
+  let bytes: Uint8Array = new Uint8Array(await req.arrayBuffer());
+  try {
+    if (encoding === "zstd") bytes = Bun.zstdDecompressSync(bytes);
+    else if (encoding === "gzip") bytes = Bun.gunzipSync(new Uint8Array(bytes));
+    else if (encoding === "deflate") bytes = new Uint8Array(inflateSync(bytes));
+    else if (encoding === "br") bytes = new Uint8Array(brotliDecompressSync(bytes));
+    else if (encoding !== "identity") return { status: 415, error: `Content-Encoding ${encoding} is not supported` };
+  } catch {
+    return { status: 400, error: `The body is not valid ${encoding} data` };
+  }
+  try {
+    return { body: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { status: 400, error: "Invalid JSON body" };
+  }
 }
 
 /** An id for a response no single upstream call produced. */

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterAll } from "bun:test";
-import { handleDecisions, canonicalJson, answerProblem, referencedAssets } from "../src/kinds/decisions";
+import { handleDecisions, handleSystemOne, systemOneModel, canonicalJson, answerProblem, referencedAssets } from "../src/kinds/decisions";
 import { handleAdmin } from "../src/admin";
 import { maintenanceOptions, evictCache } from "../src/maintenance";
 import { db } from "../src/db";
@@ -345,6 +345,56 @@ describe("POST /api/alpha/decisions", () => {
     expect(del.deleted).toBe(1);
     expect(cachedCount()).toBe(0);
     expect(((await (await admin("GET", "/admin/cache")).json()) as any).by_model).toEqual([]);
+  });
+});
+
+describe("POST /api/v1/systemone (TypeSafe's SDK)", () => {
+  function systemOne(key: string, body: object, headers: Record<string, string> = {}, raw?: Uint8Array) {
+    return handleSystemOne(new Request("http://x/api/v1/systemone", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...headers },
+      body: raw ?? JSON.stringify(body),
+    }));
+  }
+
+  test("forwards to OpenRouter's System One path with the model as sent, and shares the decisions cache", async () => {
+    const key = insertKey();
+    const res = await systemOne(key, { model: "jev-1.14", state: base.state, questions });
+    expect(res.status).toBe(200);
+    expect(sent[0]!.url).toBe("https://openrouter.ai/api/v1/systemone");
+    expect(sent[0]!.body.model).toBe("jev-1.14");
+    expect(logged()[0]!.model).toBe("typesafe/jev-1.14");
+
+    // The Decisions API with OpenRouter's ID finds the same answers.
+    const again = await decide(key, base);
+    expect(again.headers.get("X-Cache-Hits")).toBe("2");
+    expect(sent).toHaveLength(1);
+  });
+
+  test("-latest IDs map to the alias namespace, which is not cached", async () => {
+    const key = insertKey();
+    await systemOne(key, { model: "jev-latest", state: "x", questions });
+    await systemOne(key, { model: "jev-latest", state: "x", questions });
+    expect(sent).toHaveLength(2);
+    expect(cachedCount()).toBe(0);
+    expect(logged()[0]!.model).toBe("~typesafe/jev-latest");
+  });
+
+  test("accepts zstd and gzip compressed bodies, rejects multipart and unknown encodings", async () => {
+    const key = insertKey();
+    const json = Buffer.from(JSON.stringify(base));
+    expect((await systemOne(key, {}, { "Content-Encoding": "zstd" }, Bun.zstdCompressSync(json))).status).toBe(200);
+    expect((await systemOne(key, {}, { "Content-Encoding": "gzip" }, Bun.gzipSync(json))).status).toBe(200);
+    expect(sent).toHaveLength(1); // the second was a cache hit
+    expect((await systemOne(key, {}, { "Content-Encoding": "zstd" }, new Uint8Array([1, 2, 3]))).status).toBe(400);
+    expect((await systemOne(key, {}, { "Content-Encoding": "compress" }, json)).status).toBe(415);
+    expect((await systemOne(key, {}, { "Content-Type": "multipart/form-data; boundary=x" }, json)).status).toBe(415);
+  });
+
+  test("systemOneModel", () => {
+    expect(systemOneModel("jev-1.14")).toBe("typesafe/jev-1.14");
+    expect(systemOneModel("jev-latest")).toBe("~typesafe/jev-latest");
+    expect(systemOneModel("typesafe/jev-1.14")).toBe("typesafe/jev-1.14");
   });
 });
 

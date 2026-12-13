@@ -177,6 +177,17 @@ function buildOpenApiSpec(serverUrl: string) {
       "/alpha/decisions": {
         post: { ...decisionsOperation(), summary: "Decision models (alternate path)" },
       },
+      "/api/v1/systemone": {
+        post: { ...decisionsOperation(), summary: "Decision models (TypeSafe System One API, for TypeSafe's SDK)",
+          description: "TypeSafe's System One API as OpenRouter serves it: the Decisions API's questions and answers, " +
+            "sharing its cache. Bare TypeSafe model IDs map onto OpenRouter's (jev-1.14 → typesafe/jev-1.14, " +
+            "jev-latest → ~typesafe/jev-latest, not cached). Accepts Content-Encoding zstd, gzip, deflate, br; " +
+            "multipart bodies are refused with 415.",
+          tags: ["Decisions"] },
+      },
+      "/v1/systemone": {
+        post: { ...decisionsOperation(), summary: "Decision models (TypeSafe System One API, alternate path)", tags: ["Decisions"] },
+      },
       "/api/alpha/extractions": {
         post: extractionsOperation(),
       },

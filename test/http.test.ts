@@ -66,7 +66,7 @@ describe("API reference", () => {
   test("/openapi.json lists every route", async () => {
     const { handleOpenApi } = await import("../src/docs");
     const spec = await handleOpenApi(new Request("http://x/openapi.json")).json() as { paths: Record<string, unknown> };
-    for (const p of ["/v1/embeddings", "/api/alpha/decisions", "/alpha/decisions", "/api/alpha/extractions", "/v1/cache/lookup", "/v1/cache/check", "/ml/predict", "/admin/cache/delete", "/health"]) {
+    for (const p of ["/v1/embeddings", "/api/alpha/decisions", "/alpha/decisions", "/api/v1/systemone", "/api/alpha/extractions", "/v1/cache/lookup", "/v1/cache/check", "/ml/predict", "/admin/cache/delete", "/health"]) {
       expect(Object.keys(spec.paths)).toContain(p);
     }
   });
