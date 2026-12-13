@@ -311,13 +311,13 @@ SQLite database with these tables:
 - **`api_keys`** — hashed key, name, enabled flag, optional USD budget, `managed` flag (declared in `MANAGED_KEYS_FILE`)
 - **`requests`** — one row per API call: its kind (`embeddings`, `clip` or `decisions`), input count (texts, images or questions), cache hits, upstream tokens, cost in USD
 - **`embeddings_cache`** — the actual cached vectors, as little-endian float32 BLOBs (JSON text before `user_version` 3; see [Converting the vector cache](#converting-the-vector-cache))
-- **`decisions_cache`** — one answer of a decision model per row, as JSON, with the dated model and provider that gave it
+- **`results_cache`** — cached JSON results, one answer of a decision model per row, with the dated model and provider that gave it
 - **`cache_hits`** — hit count and last use per cache entry of either cache table (storing counts as a use), kept apart so counting a hit doesn't rewrite the vector's row; `CACHE_MAX_ENTRIES` evicts by last use
 - **`usage_daily`** and **`cache_stats`** — running totals per key, model and day, and per cached model. SQLite triggers update them on every write; the dashboard and budget checks read them instead of scanning `requests` and `embeddings_cache`, so they stay instant as those grow
 
 ## Retention
 
-Three tables grow without bound: `requests` gets a row per API call, `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input, and `decisions_cache` an answer (a few hundred bytes) per distinct question. Both limits are off by default:
+Three tables grow without bound: `requests` gets a row per API call, `embeddings_cache` a vector (about 30 KB for 1536 dimensions) per distinct input, and `results_cache` an answer (a few hundred bytes) per distinct question. Both limits are off by default:
 
 - `REQUEST_RETENTION_DAYS` deletes old request rows. Nothing visible is lost: the dashboard, the per-key statistics and budgets read the daily totals in `usage_daily`, which are kept.
 - `CACHE_MAX_ENTRIES` caps the cache, vectors and answers together. Entries are evicted least recently used first; an entry counts as used when it is stored and whenever it is served. Evicted inputs are fetched and paid for again when next requested.

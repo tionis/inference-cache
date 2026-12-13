@@ -68,7 +68,7 @@ const base = { model: "typesafe/jev-1.14", state: { text: "Buy cheap watches" },
 
 const logged = () => db.query<{ kind: string; model: string; input_count: number; cache_hits: number; upstream_count: number; upstream_tokens: number; cost_usd: number }, []>(
   "SELECT kind, model, input_count, cache_hits, upstream_count, upstream_tokens, cost_usd FROM requests ORDER BY id").all();
-const cachedCount = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM decisions_cache").get()!.n;
+const cachedCount = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM results_cache").get()!.n;
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 

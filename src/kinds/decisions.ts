@@ -4,13 +4,17 @@
 // cached on its own, keyed by the model, everything in the request that can change
 // the answer, and the question itself (not its ID). A request whose questions are
 // partly cached sends only the rest upstream.
-import { createHash } from "crypto";
-import { db } from "../db";
 import { openRouterError } from "../errors";
 import { extractBearer, lookupApiKey, estimateUpstreamCost } from "../auth";
 import { postOpenRouter, upstreamConfigured, UpstreamError } from "../upstream";
-import { JSON_HEADERS, recordHits, markStored } from "../cache";
+import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
+import {
+  isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId,
+  type CachedResult,
+} from "../results-cache";
+
+export { canonicalJson };
 
 /**
  * Questions per request. The proxy's own limit: all missing questions go upstream in
@@ -18,37 +22,13 @@ import { Engine, BudgetExceeded } from "../engine";
  */
 export const MAX_QUESTIONS = 256;
 
-/** Request fields that steer routing or tracing but not the answer: forwarded, not keyed. */
-const ROUTING_FIELDS = new Set(["provider", "session_id", "trace", "user"]);
-
 type Question = Record<string, unknown> & { type: string };
 type Answer = Record<string, unknown> & { type: string };
 
-type Cached = {
-  answer: Answer;
-  /** Input tokens, the upstream call's spread over its questions. */
-  tokens: number;
-  /** The dated model that answered, and its provider, as OpenRouter reported them. */
-  snapshot: string | null;
-  provider: string | null;
-};
+/** An answer; its tokens are the upstream call's input tokens spread over its questions. */
+type Cached = CachedResult<Answer>;
 
 const engine = new Engine<Cached>();
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** JSON with object keys sorted at every level, so equal values serialize equally. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isObject(value)) {
-    const keys = Object.keys(value).filter(k => value[k] !== undefined).sort();
-    return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
  * The cache key of one question: the model, a digest of the request's context (the
@@ -67,7 +47,6 @@ export function contextDigest(body: Record<string, unknown>): string {
   return sha256(canonicalJson(context));
 }
 
-const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const probabilities = (v: unknown) => isObject(v) && Object.values(v).every(finite);
 
 /** Why an upstream answer can't be served for a question of `type`, or null if it can. */
@@ -112,40 +91,6 @@ export function referencedAssets(assets: Record<string, unknown>, state: unknown
   return Object.fromEntries(Object.entries(assets).filter(([name]) => texts.some(t => t.includes(name))));
 }
 
-/** Cached answers for `keys`; records the hits. A key listed n times counts n hits. */
-function getCachedAnswers(keys: string[]): Map<string, Cached> {
-  const found = new Map<string, Cached>();
-  const occurrences = new Map<string, number>();
-  for (const k of keys) occurrences.set(k, (occurrences.get(k) ?? 0) + 1);
-  const unique = [...occurrences.keys()];
-  db.transaction(() => {
-    for (let i = 0; i < unique.length; i += 500) {
-      const chunk = unique.slice(i, i + 500);
-      const rows = db.query<{ cache_key: string; answer: string; tokens: number; snapshot: string | null; provider: string | null }, string[]>(
-        `SELECT cache_key, answer, tokens, snapshot, provider FROM decisions_cache
-         WHERE cache_key IN (${chunk.map(() => "?").join(", ")})`
-      ).all(...chunk);
-      for (const r of rows) {
-        found.set(r.cache_key, { answer: JSON.parse(r.answer), tokens: r.tokens, snapshot: r.snapshot, provider: r.provider });
-      }
-    }
-    recordHits([...found.keys()].map(k => [k, occurrences.get(k)!]));
-  })();
-  return found;
-}
-
-function storeAnswers(model: string, entries: [string, Cached][]): void {
-  const insert = db.query(
-    `INSERT INTO decisions_cache (cache_key, model, snapshot, provider, answer, tokens)
-     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(cache_key) DO NOTHING`
-  );
-  db.transaction(() => {
-    for (const [k, c] of entries) {
-      if (insert.run(k, model, c.snapshot, c.provider, JSON.stringify(c.answer), c.tokens).changes > 0) markStored(k);
-    }
-  })();
-}
-
 /** The reply to this request's own upstream call, the base of the response. */
 type UpstreamCall = { reply: Record<string, unknown> };
 
@@ -181,12 +126,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
   const ids = Object.keys(questions);
   const byId = questions as Record<string, Question>;
 
-  // Aliases such as ~typesafe/jev-latest move to new models, so their answers are not
-  // cached. Cache-Control: no-cache asks for a fresh answer (which is then cached);
-  // no-store also leaves the cache as it was.
-  const cacheControl = req.headers.get("cache-control") ?? "";
-  const cacheable = !model.startsWith("~") && !/\bno-store\b/i.test(cacheControl);
-  const lookup = cacheable && !/\bno-cache\b/i.test(cacheControl);
+  const { lookup, store } = cachePolicy(req, model);
 
   const context = contextDigest(body);
   const keys = ids.map(id => decisionKey(model, context, byId[id]!));
@@ -206,7 +146,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
       kind: "decisions",
       model,
       keys,
-      cached: lookup ? getCachedAnswers(keys) : new Map(),
+      cached: lookup ? getResults<Answer>(keys) : new Map(),
       ready: () => upstreamConfigured() ? null : new UpstreamError("No OPENROUTER_API_KEY configured", 503, "upstream_error", null),
       estimateCostUsd: miss => estimateUpstreamCost(model, [
         typeof body.state === "string" ? body.state : JSON.stringify(body.state),
@@ -245,10 +185,10 @@ export async function handleDecisions(req: Request): Promise<Response> {
             console.error(`OpenRouter decision answer for ${JSON.stringify(id)} (model ${model}) ${problem}`);
             continue;
           }
-          values.set(k, { answer: answer as Answer, tokens: tokensEach, snapshot, provider });
+          values.set(k, { result: answer as Answer, tokens: tokensEach, snapshot, provider });
         }
         // Refusals are served but not cached: asking again is cheap, and caching one would make it permanent.
-        if (cacheable) storeAnswers(model, [...values].filter(([, c]) => c.answer.type !== "refusal"));
+        if (store) storeResults("decisions", model, [...values].filter(([, c]) => c.result.type !== "refusal"));
         return { values, tokens: inputTokens, costUsd };
       },
     });
@@ -267,7 +207,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
     return openRouterError(e.status, e.message + partial, e.type, e.code, e.retryAfter ? { "Retry-After": e.retryAfter } : {});
   }
 
-  const answers = Object.fromEntries(ids.map((id, i) => [id, outcome.values.get(keys[i]!)!.answer]));
+  const answers = Object.fromEntries(ids.map((id, i) => [id, outcome.values.get(keys[i]!)!.result]));
   const reply = (call as UpstreamCall | null)?.reply;
   const first = outcome.values.get(keys[0]!)!;
   // OpenRouter's reply as it came (fields this proxy doesn't know included), with the
@@ -276,7 +216,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
   const whole = reply !== undefined && outcome.fetched === new Set(keys).size;
   const response = {
     ...reply,
-    id: whole ? reply.id : `gen-dec-cache-${Math.floor(Date.now() / 1000)}-${crypto.randomUUID().slice(0, 8)}`,
+    id: whole ? reply.id : cacheId("gen-dec-cache"),
     model: reply?.model ?? first.snapshot ?? model,
     provider: reply?.provider ?? first.provider ?? null,
     answers,
