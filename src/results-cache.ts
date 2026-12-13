@@ -85,6 +85,14 @@ export function storeResults<T>(
   })();
 }
 
+/**
+ * Input tokens to budget for a request's assets (images, documents). One image cost
+ * Jev about 300 tokens in a live test; documents can run longer, so each counts 1,000.
+ */
+export function assetTokens(assets: unknown): number {
+  return isObject(assets) ? Object.keys(assets).length * 1000 : 0;
+}
+
 /** An id for a response no single upstream call produced. */
 export function cacheId(prefix: string): string {
   return `${prefix}-${Math.floor(Date.now() / 1000)}-${crypto.randomUUID().slice(0, 8)}`;

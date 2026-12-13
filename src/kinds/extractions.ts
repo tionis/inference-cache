@@ -10,7 +10,7 @@ import { postOpenRouter, upstreamConfigured, UpstreamError } from "../upstream";
 import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
-  isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId,
+  isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
   type CachedResult,
 } from "../results-cache";
 
@@ -80,9 +80,10 @@ export async function handleExtractions(req: Request): Promise<Response> {
       cached: lookup ? getResults<Reply>([key]) : new Map(),
       ready: () => upstreamConfigured() ? null : new UpstreamError("No OPENROUTER_API_KEY configured", 503, "upstream_error", null),
       estimateCostUsd: () => estimateUpstreamCost(model, [
+        // OpenRouter takes only a string state here; anything else fails before costing anything.
         typeof body.state === "string" ? body.state : "",
         JSON.stringify(fields),
-      ]),
+      ], assetTokens(body.assets)),
       isFailure: err => err instanceof UpstreamError,
       failure: message => new UpstreamError(message),
       fetch: async () => {

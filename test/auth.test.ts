@@ -191,5 +191,7 @@ describe("budget reservations", () => {
     expect(estimateUpstreamCost("m", ["abcdefgh"])).toBeCloseTo(0.0002, 10);
     expect(estimateUpstreamCost("m", ["", "a"])).toBeCloseTo(0.0002, 10);
     expect(estimateUpstreamCost("other", ["abcdefgh"])).toBe(0);
+    // Extra tokens (images, documents) count at the same price.
+    expect(estimateUpstreamCost("m", ["abcdefgh"], 1000)).toBeCloseTo(0.1002, 10);
   });
 });

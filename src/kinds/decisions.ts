@@ -10,7 +10,7 @@ import { postOpenRouter, upstreamConfigured, UpstreamError } from "../upstream";
 import { JSON_HEADERS } from "../cache";
 import { Engine, BudgetExceeded } from "../engine";
 import {
-  isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId,
+  isObject, finite, canonicalJson, sha256, ROUTING_FIELDS, cachePolicy, getResults, storeResults, cacheId, assetTokens,
   type CachedResult,
 } from "../results-cache";
 
@@ -151,7 +151,7 @@ export async function handleDecisions(req: Request): Promise<Response> {
       estimateCostUsd: miss => estimateUpstreamCost(model, [
         typeof body.state === "string" ? body.state : JSON.stringify(body.state),
         ...miss.map(k => JSON.stringify(byId[idOf.get(k)!])),
-      ]),
+      ], assetTokens(body.assets)),
       isFailure: err => err instanceof UpstreamError,
       failure: message => new UpstreamError(message),
       fetch: async (miss) => {

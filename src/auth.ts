@@ -60,16 +60,16 @@ export function reserveBudget(keyId: number, usd: number): () => void {
 }
 
 /**
- * Rough cost of embedding `texts` with `model`: about four characters per token,
- * at the average price per token this proxy has paid for the model so far.
- * 0 for a model it has never paid for.
+ * Rough cost of sending `texts` (plus `extraTokens`, e.g. for images) to `model`: about
+ * four characters per token, at the average price per token this proxy has paid for
+ * the model so far. 0 for a model it has never paid for.
  */
-export function estimateUpstreamCost(model: string, texts: Iterable<string>): number {
+export function estimateUpstreamCost(model: string, texts: Iterable<string>, extraTokens = 0): number {
   const row = db.query<{ cost: number | null; tokens: number | null }, [string]>(
     "SELECT SUM(cost_usd) AS cost, SUM(upstream_tokens) AS tokens FROM usage_daily WHERE model = ? AND upstream_tokens > 0"
   ).get(model);
   if (!row?.tokens || !row.cost) return 0;
-  let tokens = 0;
+  let tokens = extraTokens;
   for (const t of texts) tokens += Math.max(1, Math.ceil(t.length / 4));
   return (row.cost / row.tokens) * tokens;
 }
