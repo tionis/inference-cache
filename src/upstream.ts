@@ -1,7 +1,8 @@
-// OpenRouter embeddings client. Everything it returns has been validated.
+// OpenRouter client: the shared POST with timeouts, retries and error mapping,
+// and the embeddings call. Everything it returns has been validated.
 import { vectorProblem } from "./vectors";
 
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/embeddings";
+const OPENROUTER_API = "https://openrouter.ai/api";
 
 /** Tunables; mutable so tests can shorten them. */
 export const upstreamOptions = {
@@ -75,13 +76,11 @@ export function mapUpstreamStatus(status: number, message: string, retryAfter: s
   return new UpstreamError(`OpenRouter error ${status}: ${message}`, 502, "upstream_error", "upstream_error", null, status >= 500);
 }
 
-/** Call OpenRouter, retrying transient failures with exponential backoff. */
-export type EmbeddingOptions = { dimensions?: number };
-
-export async function fetchEmbeddings(model: string, inputs: string[], opts: EmbeddingOptions = {}): Promise<UpstreamResult> {
+/** Run `call`, retrying transient failures with exponential backoff. */
+async function withRetries<T>(call: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await fetchOnce(model, inputs, opts);
+      return await call();
     } catch (err) {
       if (!(err instanceof UpstreamError) || !err.retryable || attempt >= upstreamOptions.retries) throw err;
       console.warn(`OpenRouter attempt ${attempt + 1} failed, retrying: ${err.message}`);
@@ -90,21 +89,38 @@ export async function fetchEmbeddings(model: string, inputs: string[], opts: Emb
   }
 }
 
-async function fetchOnce(model: string, inputs: string[], opts: EmbeddingOptions): Promise<UpstreamResult> {
+/** A successful OpenRouter reply: its JSON body, and the cost from the x-openrouter-cost header. */
+export type OpenRouterReply = { body: any; headerCost: number };
+
+/**
+ * POST `payload` to an OpenRouter API path (e.g. "/v1/embeddings"), retrying
+ * transient failures. `hasResult` says whether a 200 body carries a result:
+ * OpenRouter may report a failure inside a 200 response.
+ */
+export function postOpenRouter(
+  path: string, payload: unknown, hasResult: (body: any) => boolean, headers: Record<string, string> = {},
+): Promise<OpenRouterReply> {
+  return withRetries(() => postOnce(path, payload, hasResult, headers));
+}
+
+async function postOnce(
+  path: string, payload: unknown, hasResult: (body: any) => boolean, extraHeaders: Record<string, string>,
+): Promise<OpenRouterReply> {
   const signal = AbortSignal.timeout(upstreamOptions.timeoutMs);
   let res: Response;
   try {
-    res = await fetch(OPENROUTER_URL, {
+    res = await fetch(OPENROUTER_API + path, {
       signal,
       method: "POST",
       headers: {
+        ...extraHeaders,
         "Content-Type": "application/json",
         "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY ?? ""}`,
         // OpenRouter's app attribution: optional, and only this deployment knows its URL.
         "X-Title": "inference-cache",
         ...(process.env.OPENROUTER_APP_URL ? { "HTTP-Referer": process.env.OPENROUTER_APP_URL } : {}),
       },
-      body: JSON.stringify({ model, input: inputs, ...(opts.dimensions !== undefined ? { dimensions: opts.dimensions } : {}) }),
+      body: JSON.stringify(payload),
     });
   } catch (err) {
     throw networkError(err);
@@ -118,24 +134,30 @@ async function fetchOnce(model: string, inputs: string[], opts: EmbeddingOptions
   // OpenRouter reports cost in the body under usage.cost (USD) and as the x-openrouter-cost header.
   const headerCost = parseFloat(res.headers.get("x-openrouter-cost") ?? "0") || 0;
 
-  let body: {
-    data?: { embedding?: unknown; index?: unknown }[];
-    usage?: { total_tokens?: number; cost?: number };
-    error?: { message?: string; code?: unknown };
-  };
+  let body: any;
   try {
-    body = await res.json() as typeof body;
+    body = await res.json();
   } catch (err) {
     if (signal.aborted) throw networkError(err);
     throw new UpstreamError("OpenRouter returned a non-JSON response");
   }
 
-  // OpenRouter may report a failure inside a 200 response.
-  if (body?.error && !Array.isArray(body.data)) {
+  if (body?.error && !hasResult(body)) {
     const code = Number(body.error.code);
     throw mapUpstreamStatus(Number.isInteger(code) ? code : 502, upstreamMessage(JSON.stringify(body)));
   }
+  return { body, headerCost };
+}
 
+export type EmbeddingOptions = { dimensions?: number };
+
+/** Embed `inputs` with `model`: one validated vector per input, in order. */
+export async function fetchEmbeddings(model: string, inputs: string[], opts: EmbeddingOptions = {}): Promise<UpstreamResult> {
+  const { body, headerCost } = await postOpenRouter(
+    "/v1/embeddings",
+    { model, input: inputs, ...(opts.dimensions !== undefined ? { dimensions: opts.dimensions } : {}) },
+    body => Array.isArray(body?.data),
+  );
   const cost_usd = body?.usage?.cost ?? headerCost;
   const tokens = body?.usage?.total_tokens ?? 0;
   return { embeddings: parseData(body?.data, inputs.length, opts.dimensions), tokens, cost_usd };
