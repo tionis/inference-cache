@@ -60,6 +60,7 @@ Backend error handling and API review (2026-12-07). One commit per item or group
 - [x] One request engine for every kind (single-flight, budget, chunked fetches, logging); CLIP gains single-flight
 - [x] `kind` column on requests, usage and cache stats; dashboard shows it and speaks of cached results
 - [x] OpenRouter Decisions API (`POST /api/alpha/decisions`), cached per question, OpenRouter's request, reply and error shapes
-- [ ] Check with a real call whether OpenRouter's `usage.cost` for decisions is USD (the docs disagree: "credits" vs USD); budgets assume USD
+- [x] Check with a real call whether OpenRouter's `usage.cost` for decisions is USD: it is (281 input tokens × $0.042/M = $0.0000118 reported, 2026-12-13), so budgets are right
+- [x] Pass OpenRouter's reply through whole (annotations and future fields); at most 256 questions per request
 - [ ] Find how questions refer to `assets`, so a request with assets can send only its missing questions
 - [ ] Maybe: OpenRouter's Extractions API (`POST /api/alpha/extractions`) as the next kind
